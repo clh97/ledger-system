@@ -1,0 +1,14 @@
+{
+  "name": "ledger-estateably",
+  "version": "1.0.0",
+  "description": "Personal finance and budget tracking service",
+  "private": true,
+  "scripts": {
+    "install-all": "pnpm install",
+    "dev:api": "pnpm --filter api run dev",
+    "dev:web": "pnpm --filter web run dev",
+    "build:api": "pnpm --filter api run build",
+    "build:web": "pnpm --filter web run build",
+    "start:api": "pnpm --filter api run start"
+  }
+}
