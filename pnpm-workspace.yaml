@@ -1,2 +1,6 @@
+packages:
+  - 'api'
+  - 'web'
+
 allowBuilds:
   '@parcel/watcher': true
