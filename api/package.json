@@ -1,5 +1,5 @@
 {
-  "name": "ledger-estateably",
+  "name": "api",
   "version": "1.0.0",
   "description": "Ledger application",
   "main": "dist/index.js",
