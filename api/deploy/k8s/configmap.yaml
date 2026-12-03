@@ -4,7 +4,4 @@ metadata:
   name: ledger_app-config
 data:
   PORT: "3000"
-  DATABASE_FILE: /data/ledger_app.db
   JWT_SECRET: "ledger_app-staging-hmac-abc123"
-  STRIPE_SECRET_KEY: ""
-  STRIPE_WEBHOOK_SECRET: ""
