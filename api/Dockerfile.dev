@@ -1,18 +1,28 @@
-FROM node:22-alpine
+FROM node:alpine
 
 WORKDIR /app
 
 # Install pnpm
 RUN npm install -g pnpm
 
-# Copy only package files first for better caching
-COPY package.json pnpm-lock.yaml ./
+# Copy workspace configuration files from root
+COPY pnpm-workspace.yaml ./
 
-# Install dependencies
+# Copy API package files
+COPY api/package.json api/pnpm-lock.yaml* ./api/
+
+# Copy root pnpm-lock (if exists for workspace)
+COPY pnpm-lock.yaml* ./
+
+# Install dependencies (from workspace root)
 RUN pnpm install
 
-# Copy the rest of the application
-COPY . .
+# Copy the rest of the API application
+COPY api/src ./api/src
+COPY api/tsconfig.json ./api/
+
+# Set working directory to API
+WORKDIR /app/api
 
 # Expose port
 EXPOSE 3000
@@ -20,5 +30,5 @@ EXPOSE 3000
 # Default to development mode
 ENV NODE_ENV=development
 
-# Run ts-node-dev for hot reloading
+# Run with tsx watch for hot reloading
 CMD ["pnpm", "dev"]
