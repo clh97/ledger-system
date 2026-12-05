@@ -1,121 +1,106 @@
 import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import {
+  Building,
+  CreditCard,
+  PieChart,
+  TrendingUp,
+  Target,
+  Sparkles,
+  Wallet,
+} from 'lucide-react'
 import './App.css'
+import Accounts from './pages/Accounts'
+import Transactions from './pages/Transactions'
+import BudgetsProjection from './pages/BudgetsProjection'
+import MonthlyCategories from './pages/MonthlyCategories'
+import Projects from './pages/Projects'
+import InsightsReport from './pages/InsightsReport'
+
+type Page = 'accounts' | 'transactions' | 'budgets' | 'categories' | 'projects' | 'insights'
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [currentPage, setCurrentPage] = useState<Page>('accounts')
+
+  const renderPage = () => {
+    switch (currentPage) {
+      case 'accounts':
+        return <Accounts />
+      case 'transactions':
+        return <Transactions />
+      case 'budgets':
+        return <BudgetsProjection />
+      case 'categories':
+        return <MonthlyCategories />
+      case 'projects':
+        return <Projects />
+      case 'insights':
+        return <InsightsReport />
+      default:
+        return <Accounts />
+    }
+  }
+
+  const navItems = [
+    { id: 'accounts', label: 'Accounts', icon: Building, value: 'accounts' as Page },
+    { id: 'transactions', label: 'Transactions', icon: CreditCard, value: 'transactions' as Page },
+    { id: 'budgets', label: 'Budgets', icon: PieChart, value: 'budgets' as Page },
+    { id: 'categories', label: 'Categories', icon: TrendingUp, value: 'categories' as Page },
+    { id: 'projects', label: 'Projects', icon: Target, value: 'projects' as Page },
+    { id: 'insights', label: 'Insights', icon: Sparkles, value: 'insights' as Page },
+  ]
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-900 dark:to-slate-800">
+      {/* Header & Navigation */}
+      <nav className="sticky top-0 z-50 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm">
+        <div className="max-w-7xl mx-auto px-4">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 py-4">
+            <div className="flex-shrink-0 flex items-center gap-3">
+              <Wallet className="w-8 h-8 text-purple-600" />
+              <div>
+                <h1 className="text-2xl font-bold bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent">
+                  Personal Ledger
+                </h1>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Manage your accounts, transactions & budgets
+                </p>
+              </div>
+            </div>
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
+            <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+              {navItems.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setCurrentPage(item.value)}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all ${currentPage === item.value
+                        ? 'bg-purple-600 text-white shadow-md'
+                        : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600'
+                      }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span className="hidden sm:inline">{item.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      </nav>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 py-8">
+        {renderPage()}
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 mt-12">
+        <div className="max-w-7xl mx-auto px-4 py-6 text-center text-sm text-slate-600 dark:text-slate-400">
+          <p>Personal Finance Dashboard • Built with React, Vite & TailwindCSS</p>
+        </div>
+      </footer>
+    </div>
   )
 }
 
