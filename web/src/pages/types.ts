@@ -19,33 +19,23 @@ export interface OverviewViewProps extends ViewBaseProps {
 
 export interface AccountsViewProps extends ViewBaseProps {
   accounts: Account[];
-  onRefresh: () => Promise<void>;
   requestConfirm: ConfirmRequest;
 }
 
 export interface TransactionsViewProps extends ViewBaseProps {
   accounts: Account[];
   projects: Project[];
-  onRefreshCore: () => Promise<void>;
   requestConfirm: ConfirmRequest;
-  demoTick: number;
 }
-
-export interface BudgetsViewProps extends ViewBaseProps {
-  demoTick: number;
-}
+export interface BudgetsViewProps extends ViewBaseProps {}
 
 export interface ProjectionViewProps extends ViewBaseProps {
   accounts: Account[];
-  projects: Project[];
   requestConfirm: ConfirmRequest;
-  demoTick: number;
 }
 
 export interface ProjectsViewProps extends ViewBaseProps {
   projects: Project[];
-  accounts: Account[];
-  onRefresh: () => Promise<void>;
   requestConfirm: ConfirmRequest;
 }
 

@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { Banknote, Building2, Clock, CreditCard, Landmark, Pencil, Plus, Trash2, TrendingUp, Wallet } from 'lucide-react';
 import type { AccountsViewProps } from './types';
+import { ledgerKeys, useCreateAccountMutation, useDeleteAccountMutation, useUpdateAccountMutation } from '../api/queries';
 import { ACCOUNT_TYPES, CURRENCIES, capitalize, formatCents, toDateTimeLocalValue } from '../utils';
 import { Badge, Button, CurrencyInput, EmptyState, Modal } from '../components';
 
-export function AccountsView({ api, accounts, onRefresh, addToast, requestConfirm }: AccountsViewProps) {
+export function AccountsView({ api, accounts, addToast, requestConfirm }: AccountsViewProps) {
   const [pointInTime, setPointInTime] = useState('');
-  const [historicalBalances, setHistoricalBalances] = useState({});
-  const [loadingBalances, setLoadingBalances] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState(null);
@@ -18,36 +18,36 @@ export function AccountsView({ api, accounts, onRefresh, addToast, requestConfir
     openingBalance: 0,
     notes: ''
   });
+  const createAccountMutation = useCreateAccountMutation(api);
+  const updateAccountMutation = useUpdateAccountMutation(api);
+  const deleteAccountMutation = useDeleteAccountMutation(api);
+  const pointInTimeIso = pointInTime ? new Date(pointInTime).toISOString() : '';
 
-  // Fetch historical balances whenever pointInTime changes
-  useEffect(() => {
-    let active = true;
-    async function fetchBalances() {
-      if (!pointInTime) {
-        setHistoricalBalances({});
-        return;
-      }
-      setLoadingBalances(true);
-      try {
-        const iso = new Date(pointInTime).toISOString();
-        const entries = await Promise.all(
-          accounts.map(async (a) => {
-            const res = await api.getAccountBalance(a._id, iso);
-            return [a._id, res?.data];
-          })
-        );
-        if (active) setHistoricalBalances(Object.fromEntries(entries));
-      } catch (err) {
-        addToast(`Balance lookup failed: ${err.message}`, 'error');
-      } finally {
-        if (active) setLoadingBalances(false);
-      }
-    }
-    fetchBalances();
-    return () => {
-      active = false;
-    };
-  }, [pointInTime, accounts, api, addToast]);
+  const balanceQueries = useQueries({
+    queries: pointInTimeIso
+      ? accounts.map((account) => ({
+        queryKey: ledgerKeys.accounts.balanceAt(account._id, pointInTimeIso),
+        queryFn: async () => {
+          const res = await api.getAccountBalance(account._id, pointInTimeIso);
+          return res?.data;
+        }
+      }))
+      : []
+  });
+
+  const historicalBalances = useMemo(
+    () =>
+      pointInTimeIso
+        ? Object.fromEntries(
+          accounts.map((account, index) => [account._id, balanceQueries[index]?.data]).filter((entry) => Boolean(entry[1]))
+        )
+        : {},
+    [accounts, balanceQueries, pointInTimeIso]
+  );
+  const loadingBalances = pointInTimeIso && balanceQueries.some((query) => query.isLoading);
+  const fetchingBalances = pointInTimeIso && balanceQueries.some((query) => query.isFetching);
+  const staleBalances = pointInTimeIso && balanceQueries.some((query) => query.isStale);
+  const hasBalanceError = pointInTimeIso && balanceQueries.some((query) => query.isError);
 
   const applyPreset = (daysAgo) => {
     if (daysAgo === 0) {
@@ -86,19 +86,21 @@ export function AccountsView({ api, accounts, onRefresh, addToast, requestConfir
     e.preventDefault();
     try {
       if (editingAccount) {
-        await api.updateAccount(editingAccount._id, {
+        await updateAccountMutation.mutateAsync({
+          id: editingAccount._id,
+          payload: {
           name: form.name,
           type: form.type,
           openingBalance: form.openingBalance,
           notes: form.notes
+          }
         });
         addToast('Account updated successfully', 'success');
       } else {
-        await api.createAccount(form);
+        await createAccountMutation.mutateAsync(form);
         addToast('Account created successfully', 'success');
       }
       setModalOpen(false);
-      onRefresh();
     } catch (err) {
       addToast(err.message, 'error');
     }
@@ -110,9 +112,8 @@ export function AccountsView({ api, accounts, onRefresh, addToast, requestConfir
       `Are you sure you want to archive "${acc.name}"? This performs a soft delete.`,
       async () => {
         try {
-          await api.deleteAccount(acc._id);
+          await deleteAccountMutation.mutateAsync(acc._id);
           addToast('Account deleted', 'success');
-          onRefresh();
         } catch (err) {
           addToast(err.message, 'error');
         }
@@ -164,6 +165,15 @@ export function AccountsView({ api, accounts, onRefresh, addToast, requestConfir
                 ? `Showing historical balances as of ${new Date(pointInTime).toLocaleString()}`
                 : 'Showing real-time current balances'}
             </div>
+            {hasBalanceError && (
+              <div className="text-[11px] text-rose-300 mt-1">Failed to fetch one or more historical balances.</div>
+            )}
+            {fetchingBalances && !loadingBalances && (
+              <div className="text-[11px] text-zinc-500 mt-1">Refreshing historical balances…</div>
+            )}
+            {!fetchingBalances && staleBalances && (
+              <div className="text-[11px] text-amber-300 mt-1">Showing stale historical balances.</div>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

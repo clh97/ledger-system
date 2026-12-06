@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, CheckCircle2, Circle, Filter, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowLeftRight, CheckCircle2, Circle, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import type { TransactionsViewProps } from './types';
+import {
+  useCreateTransactionMutation,
+  useDeleteTransactionMutation,
+  useToggleReconciledMutation,
+  useTransactionsQuery,
+  useUpdateTransactionMutation
+} from '../api/queries';
 import { CATEGORIES, TRANSACTION_TYPES, capitalize, formatCents, formatDate, toDateTimeLocalValue } from '../utils';
 import { Badge, Button, CurrencyInput, EmptyState, Modal, Pagination } from '../components';
 
-export function TransactionsView({ api, accounts, projects, onRefreshCore, addToast, requestConfirm, demoTick }: TransactionsViewProps) {
+export function TransactionsView({ api, accounts, projects, addToast, requestConfirm }: TransactionsViewProps) {
   const [filters, setFilters] = useState({
     accountId: '',
     type: '',
@@ -16,10 +23,6 @@ export function TransactionsView({ api, accounts, projects, onRefreshCore, addTo
     page: 1,
     limit: 15
   });
-
-  const [transactions, setTransactions] = useState([]);
-  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15 });
-  const [loading, setLoading] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
@@ -38,32 +41,27 @@ export function TransactionsView({ api, accounts, projects, onRefreshCore, addTo
 
   const accountMap = useMemo(() => Object.fromEntries(accounts.map((a) => [a._id, a])), [accounts]);
   const projectMap = useMemo(() => Object.fromEntries(projects.map((p) => [p._id, p])), [projects]);
-
-  const fetchTransactions = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.listTransactions({
-        accountId: filters.accountId || undefined,
-        type: filters.type || undefined,
-        category: filters.category || undefined,
-        projectId: filters.projectId || undefined,
-        startDate: filters.startDate ? new Date(filters.startDate + 'T00:00:00').toISOString() : undefined,
-        endDate: filters.endDate ? new Date(filters.endDate + 'T23:59:59').toISOString() : undefined,
-        page: filters.page,
-        limit: filters.limit
-      });
-      setTransactions(res?.data || []);
-      setPagination(res?.pagination || { total: 0, page: 1, limit: filters.limit });
-    } catch (err) {
-      addToast(`Failed to load transactions: ${err.message}`, 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [api, filters.accountId, filters.type, filters.category, filters.projectId, filters.startDate, filters.endDate, filters.page, filters.limit, addToast]);
-
-  useEffect(() => {
-    fetchTransactions();
-  }, [fetchTransactions, demoTick]);
+  const createTransactionMutation = useCreateTransactionMutation(api);
+  const updateTransactionMutation = useUpdateTransactionMutation(api);
+  const toggleReconciledMutation = useToggleReconciledMutation(api);
+  const deleteTransactionMutation = useDeleteTransactionMutation(api);
+  const queryFilters = useMemo(
+    () => ({
+      accountId: filters.accountId || undefined,
+      type: filters.type || undefined,
+      category: filters.category || undefined,
+      projectId: filters.projectId || undefined,
+      startDate: filters.startDate ? new Date(filters.startDate + 'T00:00:00').toISOString() : undefined,
+      endDate: filters.endDate ? new Date(filters.endDate + 'T23:59:59').toISOString() : undefined,
+      page: filters.page,
+      limit: filters.limit
+    }),
+    [filters]
+  );
+  const transactionsQuery = useTransactionsQuery(api, queryFilters);
+  const transactions = transactionsQuery.data?.data ?? [];
+  const pagination = transactionsQuery.data?.pagination ?? { total: 0, page: 1, limit: filters.limit };
+  const loading = transactionsQuery.isLoading;
 
   const displayedTransactions = useMemo(() => {
     if (!filters.search.trim()) return transactions;
@@ -131,15 +129,13 @@ export function TransactionsView({ api, accounts, projects, onRefreshCore, addTo
     try {
       if (editingTx) {
         const { accountId, ...updatePayload } = payload;
-        await api.updateTransaction(editingTx._id, updatePayload);
+        await updateTransactionMutation.mutateAsync({ id: editingTx._id, payload: updatePayload });
         addToast('Transaction updated', 'success');
       } else {
-        await api.createTransaction(payload);
+        await createTransactionMutation.mutateAsync(payload);
         addToast('Transaction recorded', 'success');
       }
       setModalOpen(false);
-      fetchTransactions();
-      onRefreshCore();
     } catch (err) {
       addToast(err.message, 'error');
     }
@@ -147,8 +143,7 @@ export function TransactionsView({ api, accounts, projects, onRefreshCore, addTo
 
   const toggleReconciled = async (tx) => {
     try {
-      await api.updateTransaction(tx._id, { isReconciled: !tx.isReconciled });
-      fetchTransactions();
+      await toggleReconciledMutation.mutateAsync({ id: tx._id, isReconciled: !tx.isReconciled });
     } catch (err) {
       addToast(err.message, 'error');
     }
@@ -160,10 +155,8 @@ export function TransactionsView({ api, accounts, projects, onRefreshCore, addTo
       `Delete "${tx.description}" (${formatCents(tx.amount)})? This cannot be undone.`,
       async () => {
         try {
-          await api.deleteTransaction(tx._id);
+          await deleteTransactionMutation.mutateAsync(tx._id);
           addToast('Transaction deleted', 'success');
-          fetchTransactions();
-          onRefreshCore();
         } catch (err) {
           addToast(err.message, 'error');
         }
@@ -179,6 +172,12 @@ export function TransactionsView({ api, accounts, projects, onRefreshCore, addTo
           <p className="text-sm text-zinc-400 mt-0.5">
             Filter, reconcile, and categorize all income, expenses, and transfers.
           </p>
+          {transactionsQuery.isFetching && !transactionsQuery.isLoading && (
+            <p className="text-[11px] text-zinc-500 mt-1">Refreshing server data…</p>
+          )}
+          {!transactionsQuery.isFetching && transactionsQuery.isStale && (
+            <p className="text-[11px] text-amber-300 mt-1">Showing stale transaction data.</p>
+          )}
         </div>
         <Button onClick={openCreate}>
           <Plus className="w-4 h-4" /> Add Transaction
@@ -285,7 +284,14 @@ export function TransactionsView({ api, accounts, projects, onRefreshCore, addTo
 
       {/* Transactions Table */}
       <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 sm:p-5 overflow-hidden">
-        {loading ? (
+        {transactionsQuery.isError && !transactions.length ? (
+          <div className="py-12 text-center text-sm text-rose-300">
+            Failed to load transactions.
+            <div className="mt-3">
+              <Button size="sm" onClick={() => transactionsQuery.refetch()}>Retry</Button>
+            </div>
+          </div>
+        ) : loading ? (
           <div className="py-12 text-center text-sm text-zinc-400">Loading transactions...</div>
         ) : displayedTransactions.length === 0 ? (
           <EmptyState

@@ -1,15 +1,25 @@
 import { useState } from 'react';
 import { AlertTriangle, FolderKanban, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { ProjectsViewProps } from './types';
+import {
+  useCreateProjectMutation,
+  useDeleteProjectMutation,
+  useProjectTransactionsQuery,
+  useUpdateProjectMutation
+} from '../api/queries';
 import { PROJECT_STATUSES, capitalize, formatCents, formatDate, toDateInputValue } from '../utils';
 import { Badge, Button, CurrencyInput, EmptyState, Modal } from '../components';
 
-export function ProjectsView({ api, projects, accounts, onRefresh, addToast, requestConfirm }: ProjectsViewProps) {
+export function ProjectsView({ api, projects, addToast, requestConfirm }: ProjectsViewProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProj, setEditingProj] = useState(null);
   const [detailProject, setDetailProject] = useState(null);
-  const [detailTxs, setDetailTxs] = useState([]);
   const [conflictBanner, setConflictBanner] = useState('');
+  const createProjectMutation = useCreateProjectMutation(api);
+  const updateProjectMutation = useUpdateProjectMutation(api);
+  const deleteProjectMutation = useDeleteProjectMutation(api);
+  const projectTransactionsQuery = useProjectTransactionsQuery(api, detailProject?._id ?? null);
+  const detailTxs = projectTransactionsQuery.data ?? [];
 
   const [form, setForm] = useState({
     name: '',
@@ -49,14 +59,8 @@ export function ProjectsView({ api, projects, accounts, onRefresh, addToast, req
     setModalOpen(true);
   };
 
-  const openDetail = async (p) => {
+  const openDetail = (p) => {
     setDetailProject(p);
-    try {
-      const res = await api.listTransactions({ projectId: p._id, limit: 100 });
-      setDetailTxs(res?.data || []);
-    } catch {
-      setDetailTxs([]);
-    }
   };
 
   const handleSubmit = async (e) => {
@@ -72,14 +76,13 @@ export function ProjectsView({ api, projects, accounts, onRefresh, addToast, req
     };
     try {
       if (editingProj) {
-        await api.updateProject(editingProj._id, payload);
+        await updateProjectMutation.mutateAsync({ id: editingProj._id, payload });
         addToast('Project updated', 'success');
       } else {
-        await api.createProject(payload);
+        await createProjectMutation.mutateAsync(payload);
         addToast('Project created', 'success');
       }
       setModalOpen(false);
-      onRefresh();
     } catch (err) {
       addToast(err.message, 'error');
     }
@@ -92,9 +95,8 @@ export function ProjectsView({ api, projects, accounts, onRefresh, addToast, req
       `Attempt to delete "${p.name}"? Note: Projects with linked transactions cannot be deleted.`,
       async () => {
         try {
-          await api.deleteProject(p._id);
+          await deleteProjectMutation.mutateAsync(p._id);
           addToast('Project deleted', 'success');
-          onRefresh();
         } catch (err) {
           if (err.status === 409) {
             setConflictBanner(err.message);
@@ -128,6 +130,12 @@ export function ProjectsView({ api, projects, accounts, onRefresh, addToast, req
           <p className="text-sm text-zinc-400 mt-0.5">
             Track dedicated budgets and expenses for initiatives like remodeling or travel.
           </p>
+          {projectTransactionsQuery.isFetching && detailProject ? (
+            <p className="text-[11px] text-zinc-500 mt-1">Refreshing project transactions…</p>
+          ) : null}
+          {!projectTransactionsQuery.isFetching && projectTransactionsQuery.isStale && detailProject ? (
+            <p className="text-[11px] text-amber-300 mt-1">Showing stale project transaction data.</p>
+          ) : null}
         </div>
         <Button onClick={openCreate}>
           <Plus className="w-4 h-4" /> New Project
@@ -253,7 +261,16 @@ export function ProjectsView({ api, projects, accounts, onRefresh, addToast, req
             </div>
 
             <div className="divide-y divide-zinc-800/80 max-h-80 overflow-y-auto">
-              {detailTxs.length === 0 ? (
+              {projectTransactionsQuery.isLoading ? (
+                <p className="text-xs text-zinc-500 py-6 text-center">Loading project transactions...</p>
+              ) : projectTransactionsQuery.isError ? (
+                <div className="text-xs text-rose-300 py-6 text-center">
+                  Failed to load project transactions.
+                  <div className="mt-3">
+                    <Button size="sm" onClick={() => projectTransactionsQuery.refetch()}>Retry</Button>
+                  </div>
+                </div>
+              ) : detailTxs.length === 0 ? (
                 <p className="text-xs text-zinc-500 py-6 text-center">No transactions linked to this project yet.</p>
               ) : (
                 detailTxs.map((tx) => (

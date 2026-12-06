@@ -1,65 +1,47 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, ChevronRight, Clock, FolderKanban, Sparkles, Wallet } from 'lucide-react';
 import type { OverviewViewProps } from './types';
+import { ledgerKeys, useBudgetsQuery, useMonthlyCategoriesQuery, useProjectionQuery } from '../api/queries';
 import { capitalize, formatCents, formatDate, getCurrentMonthStr } from '../utils';
 import { Button, CategoryBreakdownChart, EmptyState, ProjectionChart, StatCard } from '../components';
 
-export function OverviewView({ api, accounts, projects, transactions, onNavigate, addToast }: OverviewViewProps) {
+export function OverviewView({ api, accounts, projects, transactions, onNavigate, addToast: _addToast }: OverviewViewProps) {
   const [asOfDate, setAsOfDate] = useState('');
-  const [netWorthCents, setNetWorthCents] = useState(0);
-  const [projectionData, setProjectionData] = useState([]);
-  const [monthlyReport, setMonthlyReport] = useState({ data: [], summary: { totalIncome: 0, totalExpense: 0 } });
-  const [budgets, setBudgets] = useState([]);
 
   const currentMonth = getCurrentMonthStr();
+  const asOfIso = asOfDate ? new Date(asOfDate + 'T23:59:59').toISOString() : '';
+  const pointInTimeQueries = useQueries({
+    queries: asOfIso
+      ? accounts.map((account) => ({
+        queryKey: ledgerKeys.accounts.balanceAt(account._id, asOfIso),
+        queryFn: async () => {
+          const res = await api.getAccountBalance(account._id, asOfIso);
+          return res?.data;
+        }
+      }))
+      : []
+  });
+  const projectionQuery = useProjectionQuery(api, 'ALL', 90);
+  const monthlyReportQuery = useMonthlyCategoriesQuery(api, currentMonth);
+  const budgetsQuery = useBudgetsQuery(api, currentMonth);
 
-  // Calculate Net Worth (Real-time or Point-in-Time)
-  useEffect(() => {
-    let active = true;
-    async function computeNetWorth() {
-      if (!asOfDate) {
-        const sum = accounts.reduce((acc, a) => acc + (a.currentBalance || 0), 0);
-        if (active) setNetWorthCents(sum);
-        return;
-      }
-      try {
-        const iso = new Date(asOfDate + 'T23:59:59').toISOString();
-        const results = await Promise.all(accounts.map((a) => api.getAccountBalance(a._id, iso)));
-        const sum = results.reduce((acc, r) => acc + (r?.data?.balance || 0), 0);
-        if (active) setNetWorthCents(sum);
-      } catch (err) {
-        addToast(`Failed to compute historical net worth: ${err.message}`, 'error');
-      }
+  const pointInTimeLoadError = asOfIso && pointInTimeQueries.some((query) => query.isError);
+  const pointInTimeLoading = asOfIso && pointInTimeQueries.some((query) => query.isLoading);
+  const pointInTimeFetching = asOfIso && pointInTimeQueries.some((query) => query.isFetching);
+  const pointInTimeStale = asOfIso && pointInTimeQueries.some((query) => query.isStale);
+  const netWorthCents = useMemo(() => {
+    if (!asOfIso) {
+      return accounts.reduce((sum, account) => sum + (account.currentBalance || 0), 0);
     }
-    computeNetWorth();
-    return () => {
-      active = false;
-    };
-  }, [accounts, asOfDate, api, addToast]);
-
-  // Load 90-day projection preview & monthly report
-  useEffect(() => {
-    let active = true;
-    async function loadDashboardWidgets() {
-      try {
-        const [projRes, repRes, budRes] = await Promise.all([
-          api.projectBalance('ALL', 90),
-          api.getMonthlyCategories(currentMonth),
-          api.listBudgets(currentMonth)
-        ]);
-        if (!active) return;
-        setProjectionData(projRes?.data || []);
-        setMonthlyReport(repRes || { data: [], summary: { totalIncome: 0, totalExpense: 0 } });
-        setBudgets(budRes?.data || []);
-      } catch {
-        // Silent fallback on dashboard widgets
-      }
-    }
-    loadDashboardWidgets();
-    return () => {
-      active = false;
-    };
-  }, [api, currentMonth, accounts]);
+    return pointInTimeQueries.reduce((sum, query) => sum + (query.data?.balance || 0), 0);
+  }, [accounts, asOfIso, pointInTimeQueries]);
+  const projectionData = projectionQuery.data?.data ?? [];
+  const monthlyReport = monthlyReportQuery.data || { data: [], summary: { totalIncome: 0, totalExpense: 0 } };
+  const budgets = budgetsQuery.data ?? [];
+  const widgetsFetching = projectionQuery.isFetching || monthlyReportQuery.isFetching || budgetsQuery.isFetching;
+  const widgetsStale = projectionQuery.isStale || monthlyReportQuery.isStale || budgetsQuery.isStale;
+  const widgetsError = projectionQuery.isError || monthlyReportQuery.isError || budgetsQuery.isError;
 
   const activeProjects = projects.filter((p) => p.status === 'active');
   const activeProjectsSpend = activeProjects.reduce((s, p) => s + (p.currentSpend || 0), 0);
@@ -73,6 +55,34 @@ export function OverviewView({ api, accounts, projects, transactions, onNavigate
           <p className="text-sm text-zinc-400 mt-0.5">
             Real-time balances, monthly cash flow, and project tracking.
           </p>
+          {widgetsFetching && !(projectionQuery.isLoading || monthlyReportQuery.isLoading || budgetsQuery.isLoading) ? (
+            <p className="text-[11px] text-zinc-500 mt-1">Refreshing dashboard widgets…</p>
+          ) : null}
+          {!widgetsFetching && widgetsStale ? <p className="text-[11px] text-amber-300 mt-1">Showing stale dashboard data.</p> : null}
+          {widgetsError ? (
+            <p className="text-[11px] text-rose-300 mt-1">
+              Some dashboard widgets failed to load.
+              <button
+                type="button"
+                onClick={() => {
+                  projectionQuery.refetch();
+                  monthlyReportQuery.refetch();
+                  budgetsQuery.refetch();
+                }}
+                className="underline ml-1 cursor-pointer"
+              >
+                Retry
+              </button>
+            </p>
+          ) : null}
+          {pointInTimeLoadError ? (
+            <p className="text-[11px] text-rose-300 mt-1">
+              Failed to compute historical balances.
+              <button type="button" onClick={() => pointInTimeQueries.forEach((query) => query.refetch())} className="underline ml-1 cursor-pointer">
+                Retry
+              </button>
+            </p>
+          ) : null}
         </div>
         <div className="flex items-center gap-2.5">
           <Button variant="primary" onClick={() => onNavigate('insights')}>
@@ -91,16 +101,21 @@ export function OverviewView({ api, accounts, projects, transactions, onNavigate
           icon={Wallet}
           accent="indigo"
           action={
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-zinc-500 flex items-center gap-1">
-                <Clock className="w-3 h-3" /> Point-in-time:
-              </span>
-              <input
-                type="date"
-                value={asOfDate}
-                onChange={(e) => setAsOfDate(e.target.value)}
-                className="bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-indigo-500"
-              />
+            <div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-zinc-500 flex items-center gap-1">
+                  <Clock className="w-3 h-3" /> Point-in-time:
+                </span>
+                <input
+                  type="date"
+                  value={asOfDate}
+                  onChange={(e) => setAsOfDate(e.target.value)}
+                  className="bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              {pointInTimeLoading ? <div className="text-[11px] text-zinc-500 mt-1">Loading historical balances…</div> : null}
+              {pointInTimeFetching && !pointInTimeLoading ? <div className="text-[11px] text-zinc-500 mt-1">Refreshing historical balances…</div> : null}
+              {pointInTimeStale && !pointInTimeFetching ? <div className="text-[11px] text-amber-300 mt-1">Historical balances may be stale.</div> : null}
             </div>
           }
         />
@@ -133,6 +148,7 @@ export function OverviewView({ api, accounts, projects, transactions, onNavigate
       {/* Main Grid: 90-Day Projection + Top Categories */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div className="xl:col-span-2 bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5">
+          {projectionQuery.isLoading ? <p className="text-sm text-zinc-400 mb-3">Loading projection...</p> : null}
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-base font-semibold text-zinc-100">90-Day Cash Flow Projection</h2>
