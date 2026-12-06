@@ -36,11 +36,11 @@ const ListTransactionsQuerySchema = z.object({
   accountId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid account ID format').optional(),
   category: z.string().optional(),
   projectId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid project ID format').optional(),
-  type: z.string().optional(),
-  startDate: z.string().datetime().optional(),
-  endDate: z.string().datetime().optional(),
-  page: z.string().transform(Number).pipe(z.number().int().positive()).optional(),
-  limit: z.string().transform(Number).pipe(z.number().int().positive().max(500)).optional(),
+  type: z.enum(['income', 'expense', 'transfer']).optional(),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
+  page: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().positive().max(500).optional(),
 });
 
 router.get(
@@ -48,20 +48,23 @@ router.get(
   validateQuery(ListTransactionsQuerySchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const { accountId, category, type, projectId, startDate: startDateRaw, endDate: endDateRaw, page, limit } =
+        req.query as z.infer<typeof ListTransactionsQuerySchema>;
+
       // Parse dates if provided
       let startDate: Date | undefined;
       let endDate: Date | undefined;
 
-      if (typeof req.query.startDate === 'string') {
-        const parsed = parseISODate(req.query.startDate);
+      if (typeof startDateRaw === 'string') {
+        const parsed = parseISODate(startDateRaw);
         if (!parsed) {
           throw createAppError('INVALID_DATE', 'Invalid startDate format', 400);
         }
         startDate = parsed;
       }
 
-      if (typeof req.query.endDate === 'string') {
-        const parsed = parseISODate(req.query.endDate);
+      if (typeof endDateRaw === 'string') {
+        const parsed = parseISODate(endDateRaw);
         if (!parsed) {
           throw createAppError('INVALID_DATE', 'Invalid endDate format', 400);
         }
@@ -70,16 +73,16 @@ router.get(
 
       const result = await listTransactions(
         {
-          accountId: typeof req.query.accountId === 'string' ? req.query.accountId : undefined,
-          category: typeof req.query.category === 'string' ? req.query.category : undefined,
-          type: typeof req.query.type === 'string' ? req.query.type : undefined,
-          projectId: typeof req.query.projectId === 'string' ? req.query.projectId : undefined,
+          accountId,
+          category,
+          type,
+          projectId,
           startDate,
           endDate,
         },
         {
-          page: typeof req.query.page === 'string' ? Number(req.query.page) : undefined,
-          limit: typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined,
+          page,
+          limit,
         }
       );
 
@@ -87,8 +90,8 @@ router.get(
         data: result.transactions,
         pagination: {
           total: result.total,
-          page: req.query.page ? Number(req.query.page) : 1,
-          limit: req.query.limit ? Number(req.query.limit) : 50,
+          page: page ?? 1,
+          limit: limit ?? 50,
         },
       });
     } catch (error) {
