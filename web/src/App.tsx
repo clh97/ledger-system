@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftRight,
   Database,
@@ -16,6 +17,8 @@ import {
 } from 'lucide-react';
 import { Button, Modal, ToastContainer } from './components';
 import { createLedgerService, createSeedData } from './api/index';
+import { useAccountsQuery, useHealthQuery, useProjectsQuery, useRecentTransactionsQuery } from './api/queries';
+import type { ToastType } from './utils';
 import { API_BASE_URL } from './utils';
 import { AccountsView, BudgetsView, InsightsView, OverviewView, ProjectionView, ProjectsView, TransactionsView } from './pages';
 
@@ -23,25 +26,23 @@ export default function App() {
   // Navigation & UI state
   const [activeTab, setActiveTab] = useState('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [apiMode, setApiMode] = useState<'demo' | 'live'>('demo'); // 'demo' | 'live'
-  const [healthStatus, setHealthStatus] = useState<{ status: string; checkedAt: string }>({ status: 'ok', checkedAt: new Date().toISOString() });
-  const [toasts, setToasts] = useState<Array<{ id: number; message: string; type: 'success' | 'error' | 'warning' | 'info' }>>([]);
+  const [apiMode, setApiMode] = useState<'demo' | 'live'>('live'); // 'demo' | 'live'
+  const [toasts, setToasts] = useState<Array<{ id: number; message: string; type: ToastType }>>([]);
+  const queryClient = useQueryClient();
 
   // Demo Store
-  const demoStoreRef = useRef(null);
+  const demoStoreRef = useRef<ReturnType<typeof createSeedData> | null>(null);
   if (!demoStoreRef.current) {
     demoStoreRef.current = createSeedData();
   }
-  const [demoTick, setDemoTick] = useState(0);
-  const triggerDemoRefresh = useCallback(() => setDemoTick((t) => t + 1), []);
 
   const api = useMemo(
-    () => createLedgerService(apiMode, demoStoreRef, triggerDemoRefresh),
-    [apiMode, triggerDemoRefresh]
+    () => createLedgerService(apiMode, demoStoreRef, () => undefined),
+    [apiMode]
   );
 
   // Toast helper
-  const addToast = useCallback((message, type = 'info') => {
+  const addToast = useCallback((message: string, type: ToastType = 'info') => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
@@ -49,52 +50,44 @@ export default function App() {
     }, 4500);
   }, []);
 
-  const dismissToast = useCallback((id) => {
+  const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Core shared data
-  const [accounts, setAccounts] = useState<any[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [recentTransactions, setRecentTransactions] = useState<any[]>([]);
-  const [loadingCore, setLoadingCore] = useState(true);
+  const accountsQuery = useAccountsQuery(api);
+  const projectsQuery = useProjectsQuery(api);
+  const recentTransactionsQuery = useRecentTransactionsQuery(api, 100);
+  const healthQuery = useHealthQuery(api);
 
-  const loadCoreData = useCallback(async () => {
-    setLoadingCore(true);
-    try {
-      const [accRes, projRes, txRes] = await Promise.all([
-        api.listAccounts(),
-        api.listProjects(),
-        api.listTransactions({ page: 1, limit: 100 })
-      ]);
-      setAccounts(accRes?.data || []);
-      setProjects(projRes?.data || []);
-      setRecentTransactions(txRes?.data || []);
-    } catch (err) {
-      addToast(`Failed to load data: ${err.message}`, 'error');
-    } finally {
-      setLoadingCore(false);
-    }
-  }, [api, addToast]);
+  const accounts = accountsQuery.data ?? [];
+  const projects = projectsQuery.data ?? [];
+  const recentTransactions = recentTransactionsQuery.data?.data ?? [];
+  const loadingCore = accountsQuery.isLoading || projectsQuery.isLoading || recentTransactionsQuery.isLoading;
+  const hasCoreError = accountsQuery.isError || projectsQuery.isError || recentTransactionsQuery.isError;
+  const coreIsFetching = accountsQuery.isFetching || projectsQuery.isFetching || recentTransactionsQuery.isFetching;
+  const coreIsStale = accountsQuery.isStale || projectsQuery.isStale || recentTransactionsQuery.isStale;
+  const healthStatus = apiMode === 'demo'
+    ? { status: 'ok', checkedAt: new Date().toISOString() }
+    : healthQuery.isError
+      ? { status: 'offline', checkedAt: new Date().toISOString() }
+      : { status: healthQuery.data?.status || 'ok', checkedAt: healthQuery.data?.timestamp || new Date().toISOString() };
 
-  // Health check
   const checkHealth = useCallback(async () => {
-    try {
-      const res = await api.getHealth();
-      setHealthStatus({ status: res?.status || 'ok', checkedAt: res?.timestamp || new Date().toISOString() });
-    } catch {
-      setHealthStatus({ status: 'offline', checkedAt: new Date().toISOString() });
-    }
-  }, [api]);
+    await healthQuery.refetch();
+  }, [healthQuery]);
 
   useEffect(() => {
-    loadCoreData();
-    checkHealth();
-  }, [loadCoreData, checkHealth, demoTick]);
+    queryClient.clear();
+  }, [apiMode, queryClient]);
 
   // Confirmation modal state (replaces window.confirm)
-  const [confirmState, setConfirmState] = useState({ open: false, title: '', message: '', onConfirm: null });
-  const requestConfirm = (title, message, onConfirm) => {
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    onConfirm: (() => Promise<void> | void) | null;
+  }>({ open: false, title: '', message: '', onConfirm: null });
+  const requestConfirm = (title: string, message: string, onConfirm: () => Promise<void> | void) => {
     setConfirmState({ open: true, title, message, onConfirm });
   };
 
@@ -126,7 +119,6 @@ export default function App() {
           <AccountsView
             api={api}
             accounts={accounts}
-            onRefresh={loadCoreData}
             addToast={addToast}
             requestConfirm={requestConfirm}
           />
@@ -137,10 +129,8 @@ export default function App() {
             api={api}
             accounts={accounts}
             projects={projects}
-            onRefreshCore={loadCoreData}
             addToast={addToast}
             requestConfirm={requestConfirm}
-            demoTick={demoTick}
           />
         );
       case 'budgets':
@@ -148,7 +138,6 @@ export default function App() {
           <BudgetsView
             api={api}
             addToast={addToast}
-            demoTick={demoTick}
           />
         );
       case 'projection':
@@ -156,10 +145,8 @@ export default function App() {
           <ProjectionView
             api={api}
             accounts={accounts}
-            projects={projects}
             addToast={addToast}
             requestConfirm={requestConfirm}
-            demoTick={demoTick}
           />
         );
       case 'projects':
@@ -167,8 +154,6 @@ export default function App() {
           <ProjectsView
             api={api}
             projects={projects}
-            accounts={accounts}
-            onRefresh={loadCoreData}
             addToast={addToast}
             requestConfirm={requestConfirm}
           />
@@ -292,6 +277,9 @@ export default function App() {
               <RefreshCw className="w-3 h-3" />
             </button>
           </div>
+          <div className="text-[11px] text-zinc-500">
+            {coreIsFetching && !loadingCore ? 'Refreshing server data…' : coreIsStale ? 'Showing stale data' : 'Server data is fresh'}
+          </div>
         </div>
       </aside>
 
@@ -310,6 +298,19 @@ export default function App() {
             <RefreshCw className="w-5 h-5 animate-spin text-indigo-400" />
             <span className="text-sm">Loading Personal Ledger...</span>
           </div>
+        ) : hasCoreError && accounts.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-24 text-zinc-400 gap-4">
+            <span className="text-sm text-rose-300">Could not load server data.</span>
+            <Button
+              onClick={() => {
+                accountsQuery.refetch();
+                projectsQuery.refetch();
+                recentTransactionsQuery.refetch();
+              }}
+            >
+              Retry
+            </Button>
+          </div>
         ) : (
           renderContent()
         )}
@@ -320,6 +321,7 @@ export default function App() {
         isOpen={confirmState.open}
         onClose={() => setConfirmState({ open: false, title: '', message: '', onConfirm: null })}
         title={confirmState.title}
+        subtitle=""
         maxWidth="max-w-md"
       >
         <p className="text-sm text-zinc-300 leading-relaxed">{confirmState.message}</p>
