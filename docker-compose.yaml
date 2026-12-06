@@ -2,6 +2,8 @@ services:
   # MongoDB database
   mongodb:
     image: mongo
+    logging:
+      driver: "none"
     container_name: ledger-mongodb
     ports:
       - "27017:27017"

@@ -1,756 +1,524 @@
-import { useState, useEffect } from 'react'
-import {
-    Plus,
-    X,
-    Edit2,
-    Trash2,
-    Loader,
-    AlertCircle,
-    ChevronLeft,
-    ChevronRight,
-} from 'lucide-react'
-import { transactionsApi, accountsApi, projectsApi } from '../api'
-import {
-    formatMoney,
-    formatDate,
-    formatDateTime,
-    formatTransactionType,
-    formatCategory,
-    getTransactionTypeIcon,
-    getCategoryIcon,
-} from '../format'
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeftRight, CheckCircle2, Circle, Filter, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import type { TransactionsViewProps } from './types';
+import { CATEGORIES, TRANSACTION_TYPES, capitalize, formatCents, formatDate, toDateTimeLocalValue } from '../utils';
+import { Badge, Button, CurrencyInput, EmptyState, Modal, Pagination } from '../components';
 
-interface Account {
-    _id: string
-    name: string
-    currency: string
-}
+export function TransactionsView({ api, accounts, projects, onRefreshCore, addToast, requestConfirm, demoTick }: TransactionsViewProps) {
+  const [filters, setFilters] = useState({
+    accountId: '',
+    type: '',
+    category: '',
+    projectId: '',
+    startDate: '',
+    endDate: '',
+    search: '',
+    page: 1,
+    limit: 15
+  });
 
-interface Project {
-    _id: string
-    name: string
-}
+  const [transactions, setTransactions] = useState([]);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15 });
+  const [loading, setLoading] = useState(false);
 
-interface Transaction {
-    _id: string
-    accountId: string
-    amount: number
-    type: 'income' | 'expense' | 'transfer'
-    category: string
-    occurredAt: string
-    description?: string
-    merchant?: string
-    projectId?: string
-    notes?: string
-    isReconciled: boolean
-    createdAt: string
-    updatedAt: string
-}
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState(null);
+  const [form, setForm] = useState({
+    accountId: '',
+    amount: 0,
+    type: 'expense',
+    category: 'groceries',
+    occurredAt: toDateTimeLocalValue(new Date().toISOString()),
+    description: '',
+    merchant: '',
+    projectId: '',
+    notes: '',
+    isReconciled: false
+  });
 
-interface CreateTransactionForm {
-    accountId: string
-    amount: string
-    type: 'income' | 'expense' | 'transfer'
-    category: string
-    occurredAt: string
-    description: string
-    merchant: string
-    projectId: string
-    notes: string
-}
+  const accountMap = useMemo(() => Object.fromEntries(accounts.map((a) => [a._id, a])), [accounts]);
+  const projectMap = useMemo(() => Object.fromEntries(projects.map((p) => [p._id, p])), [projects]);
 
-interface FilterOptions {
-    accountId: string
-    category: string
-    type: string
-    projectId: string
-    startDate: string
-    endDate: string
-    page: number
-    limit: number
-}
+  const fetchTransactions = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api.listTransactions({
+        accountId: filters.accountId || undefined,
+        type: filters.type || undefined,
+        category: filters.category || undefined,
+        projectId: filters.projectId || undefined,
+        startDate: filters.startDate ? new Date(filters.startDate + 'T00:00:00').toISOString() : undefined,
+        endDate: filters.endDate ? new Date(filters.endDate + 'T23:59:59').toISOString() : undefined,
+        page: filters.page,
+        limit: filters.limit
+      });
+      setTransactions(res?.data || []);
+      setPagination(res?.pagination || { total: 0, page: 1, limit: filters.limit });
+    } catch (err) {
+      addToast(`Failed to load transactions: ${err.message}`, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [api, filters.accountId, filters.type, filters.category, filters.projectId, filters.startDate, filters.endDate, filters.page, filters.limit, addToast]);
 
-const CATEGORIES = [
-    'salary',
-    'freelance',
-    'investment',
-    'groceries',
-    'dining',
-    'transportation',
-    'utilities',
-    'entertainment',
-    'healthcare',
-    'shopping',
-    'housing',
-    'insurance',
-    'subscriptions',
-    'transfer',
-    'other',
-]
+  useEffect(() => {
+    fetchTransactions();
+  }, [fetchTransactions, demoTick]);
 
-const TRANSACTION_TYPES = ['income', 'expense', 'transfer']
+  const displayedTransactions = useMemo(() => {
+    if (!filters.search.trim()) return transactions;
+    const q = filters.search.toLowerCase();
+    return transactions.filter(
+      (t) =>
+        (t.description || '').toLowerCase().includes(q) ||
+        (t.merchant || '').toLowerCase().includes(q) ||
+        (t.category || '').toLowerCase().includes(q)
+    );
+  }, [transactions, filters.search]);
 
-export default function Transactions() {
-    const [transactions, setTransactions] = useState<Transaction[]>([])
-    const [accounts, setAccounts] = useState<Account[]>([])
-    const [projects, setProjects] = useState<Project[]>([])
-    const [loading, setLoading] = useState(false)
-    const [error, setError] = useState<string | null>(null)
-    const [showCreateForm, setShowCreateForm] = useState(false)
-    const [editingId, setEditingId] = useState<string | null>(null)
-    const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 25 })
+  const openCreate = () => {
+    setEditingTx(null);
+    setForm({
+      accountId: accounts[0]?._id || '',
+      amount: 0,
+      type: 'expense',
+      category: 'groceries',
+      occurredAt: toDateTimeLocalValue(new Date().toISOString()),
+      description: '',
+      merchant: '',
+      projectId: '',
+      notes: '',
+      isReconciled: false
+    });
+    setModalOpen(true);
+  };
 
-    const [formData, setFormData] = useState<CreateTransactionForm>({
-        accountId: '',
-        amount: '',
-        type: 'expense',
-        category: 'other',
-        occurredAt: formatDate(new Date()),
-        description: '',
-        merchant: '',
-        projectId: '',
-        notes: '',
-    })
+  const openEdit = (tx) => {
+    setEditingTx(tx);
+    setForm({
+      accountId: tx.accountId,
+      amount: tx.amount,
+      type: tx.type,
+      category: tx.category,
+      occurredAt: toDateTimeLocalValue(tx.occurredAt),
+      description: tx.description,
+      merchant: tx.merchant || '',
+      projectId: tx.projectId || '',
+      notes: tx.notes || '',
+      isReconciled: Boolean(tx.isReconciled)
+    });
+    setModalOpen(true);
+  };
 
-    const [filters, setFilters] = useState<FilterOptions>({
-        accountId: '',
-        category: '',
-        type: '',
-        projectId: '',
-        startDate: '',
-        endDate: '',
-        page: 1,
-        limit: 25,
-    })
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (form.amount < 1) {
+      addToast('Amount must be greater than 0', 'warning');
+      return;
+    }
+    const payload = {
+      accountId: form.accountId,
+      amount: form.amount,
+      type: form.type,
+      category: form.category,
+      occurredAt: new Date(form.occurredAt).toISOString(),
+      description: form.description,
+      merchant: form.merchant || undefined,
+      projectId: form.projectId || undefined,
+      notes: form.notes || undefined,
+      isReconciled: form.isReconciled
+    };
+    try {
+      if (editingTx) {
+        const { accountId, ...updatePayload } = payload;
+        await api.updateTransaction(editingTx._id, updatePayload);
+        addToast('Transaction updated', 'success');
+      } else {
+        await api.createTransaction(payload);
+        addToast('Transaction recorded', 'success');
+      }
+      setModalOpen(false);
+      fetchTransactions();
+      onRefreshCore();
+    } catch (err) {
+      addToast(err.message, 'error');
+    }
+  };
 
-    // Load data on mount
-    useEffect(() => {
-        loadAll()
-    }, [])
+  const toggleReconciled = async (tx) => {
+    try {
+      await api.updateTransaction(tx._id, { isReconciled: !tx.isReconciled });
+      fetchTransactions();
+    } catch (err) {
+      addToast(err.message, 'error');
+    }
+  };
 
-    // Load transactions when filters change
-    useEffect(() => {
-        loadTransactions()
-    }, [filters.page])
-
-    const loadAll = async () => {
-        setLoading(true)
-        setError(null)
+  const handleDelete = (tx) => {
+    requestConfirm(
+      'Delete Transaction',
+      `Delete "${tx.description}" (${formatCents(tx.amount)})? This cannot be undone.`,
+      async () => {
         try {
-            const [accountsData, projectsData] = await Promise.all([
-                accountsApi.list(),
-                projectsApi.list(),
-            ])
-            setAccounts((accountsData as Account[]) || [])
-            setProjects((projectsData as Project[]) || [])
-            await loadTransactions()
+          await api.deleteTransaction(tx._id);
+          addToast('Transaction deleted', 'success');
+          fetchTransactions();
+          onRefreshCore();
         } catch (err) {
-            setError(`Failed to load data: ${err instanceof Error ? err.message : 'Unknown error'}`)
-        } finally {
-            setLoading(false)
+          addToast(err.message, 'error');
         }
-    }
+      }
+    );
+  };
 
-    const loadTransactions = async () => {
-        setLoading(true)
-        try {
-            const query: Record<string, unknown> = {
-                page: filters.page,
-                limit: filters.limit,
-            }
-
-            if (filters.accountId) query.accountId = filters.accountId
-            if (filters.category) query.category = filters.category
-            if (filters.type) query.type = filters.type
-            if (filters.projectId) query.projectId = filters.projectId
-            if (filters.startDate) query.startDate = filters.startDate
-            if (filters.endDate) query.endDate = filters.endDate
-
-            const result = (await transactionsApi.list(query)) as any
-            setTransactions(result.data || result || [])
-            if (result.pagination) {
-                setPagination(result.pagination)
-            }
-        } catch (err) {
-            setError(`Failed to load transactions: ${err instanceof Error ? err.message : 'Unknown error'}`)
-        } finally {
-            setLoading(false)
-        }
-    }
-
-    const handleCreateOrUpdate = async (e: React.FormEvent) => {
-        e.preventDefault()
-        setError(null)
-
-        if (!formData.accountId) {
-            setError('Please select an account')
-            return
-        }
-
-        try {
-            const payload = {
-                accountId: formData.accountId,
-                amount: Math.round(parseFloat(formData.amount) * 100),
-                type: formData.type,
-                category: formData.category,
-                occurredAt: new Date(formData.occurredAt).toISOString(),
-                description: formData.description || undefined,
-                merchant: formData.merchant || undefined,
-                projectId: formData.projectId || undefined,
-                notes: formData.notes || undefined,
-            }
-
-            if (editingId) {
-                await transactionsApi.update(editingId, payload)
-            } else {
-                await transactionsApi.create(payload)
-            }
-
-            setFormData({
-                accountId: '',
-                amount: '',
-                type: 'expense',
-                category: 'other',
-                occurredAt: formatDate(new Date()),
-                description: '',
-                merchant: '',
-                projectId: '',
-                notes: '',
-            })
-            setEditingId(null)
-            setShowCreateForm(false)
-            loadTransactions()
-        } catch (err) {
-            setError(
-                `Failed to ${editingId ? 'update' : 'create'} transaction: ${err instanceof Error ? err.message : 'Unknown error'}`
-            )
-        }
-    }
-
-    const handleEdit = (transaction: Transaction) => {
-        setEditingId(transaction._id)
-        setFormData({
-            accountId: transaction.accountId,
-            amount: (transaction.amount / 100).toFixed(2),
-            type: transaction.type,
-            category: transaction.category,
-            occurredAt: formatDate(transaction.occurredAt),
-            description: transaction.description || '',
-            merchant: transaction.merchant || '',
-            projectId: transaction.projectId || '',
-            notes: transaction.notes || '',
-        })
-        setShowCreateForm(true)
-    }
-
-    const handleDelete = async (id: string) => {
-        if (!confirm('Are you sure you want to delete this transaction?')) return
-
-        try {
-            await transactionsApi.delete(id)
-            loadTransactions()
-        } catch (err) {
-            setError(`Failed to delete transaction: ${err instanceof Error ? err.message : 'Unknown error'}`)
-        }
-    }
-
-    const handleCancel = () => {
-        setEditingId(null)
-        setFormData({
-            accountId: '',
-            amount: '',
-            type: 'expense',
-            category: 'other',
-            occurredAt: formatDate(new Date()),
-            description: '',
-            merchant: '',
-            projectId: '',
-            notes: '',
-        })
-        setShowCreateForm(false)
-    }
-
-    const handleFilterChange = (key: keyof FilterOptions, value: any) => {
-        setFilters({ ...filters, [key]: value, page: 1 })
-    }
-
-    const getAccountName = (accountId: string) => {
-        return accounts.find((a) => a._id === accountId)?.name || accountId
-    }
-
-    const getProjectName = (projectId?: string) => {
-        if (!projectId) return null
-        return projects.find((p) => p._id === projectId)?.name || projectId
-    }
-
-    if (loading && transactions.length === 0) {
-        return (
-            <div className="flex items-center justify-center py-12">
-                <Loader className="w-8 h-8 text-purple-600 animate-spin" />
-            </div>
-        )
-    }
-
-    return (
-        <div className="space-y-6">
-            {/* Header */}
-            <div className="flex items-center justify-between">
-                <div>
-                    <h2 className="text-3xl font-bold text-slate-900 dark:text-white">Transactions</h2>
-                    <p className="text-slate-600 dark:text-slate-400 mt-1">
-                        Record and manage your income and expenses
-                    </p>
-                </div>
-                <button
-                    onClick={() => {
-                        if (showCreateForm && !editingId) {
-                            handleCancel()
-                        } else {
-                            setShowCreateForm(true)
-                        }
-                    }}
-                    className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg transition-colors flex items-center gap-2"
-                >
-                    {showCreateForm && !editingId ? (
-                        <>
-                            <X className="w-4 h-4" />
-                            Cancel
-                        </>
-                    ) : (
-                        <>
-                            <Plus className="w-4 h-4" />
-                            New Transaction
-                        </>
-                    )}
-                </button>
-            </div>
-
-            {/* Error Alert */}
-            {error && (
-                <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 text-red-700 dark:text-red-400 flex items-start gap-3">
-                    <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                </div>
-            )}
-
-            {/* Create/Edit Form */}
-            {showCreateForm && (
-                <div className="bg-white dark:bg-slate-800 rounded-lg shadow-md border border-slate-200 dark:border-slate-700 p-6">
-                    <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4">
-                        {editingId ? 'Edit Transaction' : 'Create New Transaction'}
-                    </h3>
-
-                    <form onSubmit={handleCreateOrUpdate} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {/* Account */}
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Account *
-                            </label>
-                            <select
-                                required
-                                value={formData.accountId}
-                                onChange={(e) => setFormData({ ...formData, accountId: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                            >
-                                <option value="">Select an account...</option>
-                                {accounts.map((acc) => (
-                                    <option key={acc._id} value={acc._id}>
-                                        {acc.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        {/* Amount */}
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Amount *
-                            </label>
-                            <input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                required
-                                value={formData.amount}
-                                onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                                placeholder="0.00"
-                            />
-                        </div>
-
-                        {/* Type */}
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Type *
-                            </label>
-                            <select
-                                value={formData.type}
-                                onChange={(e) => setFormData({ ...formData, type: e.target.value as 'income' | 'expense' | 'transfer' })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                            >
-                                {TRANSACTION_TYPES.map((t) => (
-                                    <option key={t} value={t}>
-                                        {t.charAt(0).toUpperCase() + t.slice(1)}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        {/* Category */}
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Category *
-                            </label>
-                            <select
-                                value={formData.category}
-                                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                            >
-                                {CATEGORIES.map((cat) => (
-                                    <option key={cat} value={cat}>
-                                        {cat.charAt(0).toUpperCase() + cat.slice(1)}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        {/* Date */}
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Date *
-                            </label>
-                            <input
-                                type="date"
-                                required
-                                value={formData.occurredAt}
-                                onChange={(e) => setFormData({ ...formData, occurredAt: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                            />
-                        </div>
-
-                        {/* Description */}
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Description
-                            </label>
-                            <input
-                                type="text"
-                                value={formData.description}
-                                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                                placeholder="e.g., Groceries shopping"
-                            />
-                        </div>
-
-                        {/* Merchant */}
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Merchant
-                            </label>
-                            <input
-                                type="text"
-                                value={formData.merchant}
-                                onChange={(e) => setFormData({ ...formData, merchant: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                                placeholder="e.g., Whole Foods Market"
-                            />
-                        </div>
-
-                        {/* Project */}
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Project
-                            </label>
-                            <select
-                                value={formData.projectId}
-                                onChange={(e) => setFormData({ ...formData, projectId: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                            >
-                                <option value="">None</option>
-                                {projects.map((proj) => (
-                                    <option key={proj._id} value={proj._id}>
-                                        {proj.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        {/* Notes */}
-                        <div className="md:col-span-2">
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Notes
-                            </label>
-                            <textarea
-                                value={formData.notes}
-                                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                                placeholder="Optional notes"
-                                rows={2}
-                            />
-                        </div>
-
-                        {/* Form Actions */}
-                        <div className="md:col-span-2 flex gap-3">
-                            <button
-                                type="submit"
-                                className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-6 rounded-lg transition-colors"
-                            >
-                                {editingId ? 'Update Transaction' : 'Create Transaction'}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleCancel}
-                                className="bg-slate-300 dark:bg-slate-600 hover:bg-slate-400 dark:hover:bg-slate-500 text-slate-900 dark:text-white font-medium py-2 px-6 rounded-lg transition-colors"
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            )}
-
-            {/* Filters */}
-            <div className="bg-white dark:bg-slate-800 rounded-lg shadow-md border border-slate-200 dark:border-slate-700 p-6">
-                <div className="flex items-center gap-2 mb-4">
-                    <AlertCircle className="w-5 h-5 text-slate-900 dark:text-white" />
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">Filters</h3>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {/* Account Filter */}
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                            Account
-                        </label>
-                        <select
-                            value={filters.accountId}
-                            onChange={(e) => handleFilterChange('accountId', e.target.value)}
-                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                        >
-                            <option value="">All accounts</option>
-                            {accounts.map((acc) => (
-                                <option key={acc._id} value={acc._id}>
-                                    {acc.name}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    {/* Type Filter */}
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                            Type
-                        </label>
-                        <select
-                            value={filters.type}
-                            onChange={(e) => handleFilterChange('type', e.target.value)}
-                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                        >
-                            <option value="">All types</option>
-                            {TRANSACTION_TYPES.map((t) => (
-                                <option key={t} value={t}>
-                                    {t.charAt(0).toUpperCase() + t.slice(1)}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    {/* Category Filter */}
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                            Category
-                        </label>
-                        <select
-                            value={filters.category}
-                            onChange={(e) => handleFilterChange('category', e.target.value)}
-                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                        >
-                            <option value="">All categories</option>
-                            {CATEGORIES.map((cat) => (
-                                <option key={cat} value={cat}>
-                                    {cat.charAt(0).toUpperCase() + cat.slice(1)}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    {/* Project Filter */}
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                            Project
-                        </label>
-                        <select
-                            value={filters.projectId}
-                            onChange={(e) => handleFilterChange('projectId', e.target.value)}
-                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                        >
-                            <option value="">All projects</option>
-                            {projects.map((proj) => (
-                                <option key={proj._id} value={proj._id}>
-                                    {proj.name}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    {/* Start Date */}
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                            Start Date
-                        </label>
-                        <input
-                            type="date"
-                            value={filters.startDate}
-                            onChange={(e) => handleFilterChange('startDate', e.target.value)}
-                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                        />
-                    </div>
-
-                    {/* End Date */}
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                            End Date
-                        </label>
-                        <input
-                            type="date"
-                            value={filters.endDate}
-                            onChange={(e) => handleFilterChange('endDate', e.target.value)}
-                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                        />
-                    </div>
-                </div>
-            </div>
-
-            {/* Transactions List */}
-            <div className="space-y-4">
-                {transactions.length === 0 ? (
-                    <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700 p-8 text-center">
-                        <p className="text-slate-600 dark:text-slate-400 text-lg">
-                            No transactions found. Create your first transaction!
-                        </p>
-                    </div>
-                ) : (
-                    <>
-                        {/* Transactions Table */}
-                        <div className="overflow-x-auto bg-white dark:bg-slate-800 rounded-lg shadow-md border border-slate-200 dark:border-slate-700">
-                            <table className="w-full text-sm">
-                                <thead className="bg-slate-100 dark:bg-slate-700 border-b border-slate-200 dark:border-slate-600">
-                                    <tr>
-                                        <th className="px-4 py-3 text-left font-bold text-slate-900 dark:text-white">Date</th>
-                                        <th className="px-4 py-3 text-left font-bold text-slate-900 dark:text-white">Account</th>
-                                        <th className="px-4 py-3 text-left font-bold text-slate-900 dark:text-white">Type</th>
-                                        <th className="px-4 py-3 text-left font-bold text-slate-900 dark:text-white">Category</th>
-                                        <th className="px-4 py-3 text-left font-bold text-slate-900 dark:text-white">Description</th>
-                                        <th className="px-4 py-3 text-right font-bold text-slate-900 dark:text-white">Amount</th>
-                                        <th className="px-4 py-3 text-left font-bold text-slate-900 dark:text-white">Project</th>
-                                        <th className="px-4 py-3 text-center font-bold text-slate-900 dark:text-white">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                                    {transactions.map((tx) => (
-                                        <tr key={tx._id} className="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
-                                            <td className="px-4 py-3 text-slate-900 dark:text-white whitespace-nowrap">
-                                                {formatDate(tx.occurredAt)}
-                                            </td>
-                                            <td className="px-4 py-3 text-slate-900 dark:text-white">{getAccountName(tx.accountId)}</td>
-                                            <td className="px-4 py-3 text-slate-900 dark:text-white">
-                                                <div className="flex items-center gap-2">
-                                                    {(() => {
-                                                        const Icon = getTransactionTypeIcon(tx.type)
-                                                        return (
-                                                            <>
-                                                                <Icon className="w-4 h-4" />
-                                                                <span>{formatTransactionType(tx.type)}</span>
-                                                            </>
-                                                        )
-                                                    })()}
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3 text-slate-900 dark:text-white">
-                                                <div className="flex items-center gap-2">
-                                                    {(() => {
-                                                        const Icon = getCategoryIcon(tx.category)
-                                                        return (
-                                                            <>
-                                                                <Icon className="w-4 h-4" />
-                                                                <span>{formatCategory(tx.category)}</span>
-                                                            </>
-                                                        )
-                                                    })()}
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3 text-slate-900 dark:text-white truncate max-w-xs">
-                                                {tx.description || tx.merchant || '-'}
-                                            </td>
-                                            <td className="px-4 py-3 text-right font-bold">
-                                                <span
-                                                    className={
-                                                        tx.type === 'income'
-                                                            ? 'text-green-600 dark:text-green-400'
-                                                            : 'text-red-600 dark:text-red-400'
-                                                    }
-                                                >
-                                                    {tx.type === 'income' ? '+' : '-'}
-                                                    {formatMoney(tx.amount)}
-                                                </span>
-                                            </td>
-                                            <td className="px-4 py-3 text-slate-900 dark:text-white text-sm">
-                                                {getProjectName(tx.projectId) || '-'}
-                                            </td>
-                                            <td className="px-4 py-3 text-center">
-                                                <div className="flex gap-2 justify-center">
-                                                    <button
-                                                        onClick={() => handleEdit(tx)}
-                                                        className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
-                                                        title="Edit"
-                                                    >
-                                                        <Edit2 className="w-4 h-4" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => handleDelete(tx._id)}
-                                                        className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
-                                                        title="Delete"
-                                                    >
-                                                        <Trash2 className="w-4 h-4" />
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        {/* Pagination */}
-                        <div className="flex items-center justify-between bg-white dark:bg-slate-800 rounded-lg shadow-md border border-slate-200 dark:border-slate-700 p-4">
-                            <div className="text-sm text-slate-600 dark:text-slate-400">
-                                Showing {transactions.length > 0 ? (filters.page - 1) * filters.limit + 1 : 0} to{' '}
-                                {Math.min(filters.page * filters.limit, pagination.total)} of {pagination.total} transactions
-                            </div>
-                            <div className="flex gap-2">
-                                <button
-                                    onClick={() => handleFilterChange('page', Math.max(1, filters.page - 1))}
-                                    disabled={filters.page === 1}
-                                    className="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-300 dark:hover:bg-slate-600 flex items-center gap-1"
-                                >
-                                    <ChevronLeft className="w-4 h-4" />
-                                    <span className="hidden sm:inline">Previous</span>
-                                </button>
-                                <span className="px-3 py-2 text-slate-900 dark:text-white font-medium">
-                                    Page {filters.page}
-                                </span>
-                                <button
-                                    onClick={() => handleFilterChange('page', filters.page + 1)}
-                                    disabled={filters.page * filters.limit >= pagination.total}
-                                    className="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-300 dark:hover:bg-slate-600 flex items-center gap-1"
-                                >
-                                    <span className="hidden sm:inline">Next</span>
-                                    <ChevronRight className="w-4 h-4" />
-                                </button>
-                            </div>
-                        </div>
-                    </>
-                )}
-            </div>
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">Transactions</h1>
+          <p className="text-sm text-zinc-400 mt-0.5">
+            Filter, reconcile, and categorize all income, expenses, and transfers.
+          </p>
         </div>
-    )
+        <Button onClick={openCreate}>
+          <Plus className="w-4 h-4" /> Add Transaction
+        </Button>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="relative">
+            <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={filters.search}
+              onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+              placeholder="Search merchant or description..."
+              className="w-full pl-9 pr-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <select
+            value={filters.accountId}
+            onChange={(e) => setFilters({ ...filters, accountId: e.target.value, page: 1 })}
+            className="px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-indigo-500"
+          >
+            <option value="">All Accounts</option>
+            {accounts.map((a) => (
+              <option key={a._id} value={a._id}>{a.name}</option>
+            ))}
+          </select>
+
+          <select
+            value={filters.type}
+            onChange={(e) => setFilters({ ...filters, type: e.target.value, page: 1 })}
+            className="px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-indigo-500"
+          >
+            <option value="">All Types</option>
+            {TRANSACTION_TYPES.map((t) => (
+              <option key={t} value={t}>{capitalize(t)}</option>
+            ))}
+          </select>
+
+          <select
+            value={filters.category}
+            onChange={(e) => setFilters({ ...filters, category: e.target.value, page: 1 })}
+            className="px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-indigo-500"
+          >
+            <option value="">All Categories</option>
+            {CATEGORIES.map((c) => (
+              <option key={c} value={c}>{capitalize(c)}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3 items-center">
+          <select
+            value={filters.projectId}
+            onChange={(e) => setFilters({ ...filters, projectId: e.target.value, page: 1 })}
+            className="px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-indigo-500"
+          >
+            <option value="">All Projects</option>
+            {projects.map((p) => (
+              <option key={p._id} value={p._id}>{p.name}</option>
+            ))}
+          </select>
+
+          <input
+            type="date"
+            value={filters.startDate}
+            onChange={(e) => setFilters({ ...filters, startDate: e.target.value, page: 1 })}
+            className="px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-indigo-500"
+            title="Start Date"
+          />
+
+          <input
+            type="date"
+            value={filters.endDate}
+            onChange={(e) => setFilters({ ...filters, endDate: e.target.value, page: 1 })}
+            className="px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-indigo-500"
+            title="End Date"
+          />
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              setFilters({
+                accountId: '',
+                type: '',
+                category: '',
+                projectId: '',
+                startDate: '',
+                endDate: '',
+                search: '',
+                page: 1,
+                limit: 15
+              })
+            }
+          >
+            Reset Filters
+          </Button>
+        </div>
+      </div>
+
+      {/* Transactions Table */}
+      <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 sm:p-5 overflow-hidden">
+        {loading ? (
+          <div className="py-12 text-center text-sm text-zinc-400">Loading transactions...</div>
+        ) : displayedTransactions.length === 0 ? (
+          <EmptyState
+            icon={ArrowLeftRight}
+            title="No matching transactions"
+            description="Try adjusting your filters or add a new transaction."
+          />
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-500">
+                    <th className="py-2.5 px-2 w-10 text-center">Rec</th>
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3">Merchant / Description</th>
+                    <th className="py-2.5 px-3">Account</th>
+                    <th className="py-2.5 px-3">Category</th>
+                    <th className="py-2.5 px-3">Project</th>
+                    <th className="py-2.5 px-3 text-right">Amount</th>
+                    <th className="py-2.5 px-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/70 text-sm">
+                  {displayedTransactions.map((tx) => {
+                    const acc = accountMap[tx.accountId];
+                    const proj = tx.projectId ? projectMap[tx.projectId] : null;
+                    return (
+                      <tr key={tx._id} className="hover:bg-zinc-800/30 transition-colors">
+                        <td className="py-3 px-2 text-center">
+                          <button
+                            onClick={() => toggleReconciled(tx)}
+                            className="text-zinc-500 hover:text-emerald-400 transition-colors cursor-pointer"
+                            title={tx.isReconciled ? 'Reconciled' : 'Mark reconciled'}
+                          >
+                            {tx.isReconciled ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-400 mx-auto" />
+                            ) : (
+                              <Circle className="w-4 h-4 mx-auto" />
+                            )}
+                          </button>
+                        </td>
+                        <td className="py-3 px-3 text-xs text-zinc-400 whitespace-nowrap">
+                          {formatDate(tx.occurredAt)}
+                        </td>
+                        <td className="py-3 px-3 min-w-[180px]">
+                          <div className="font-medium text-zinc-100">{tx.merchant || tx.description}</div>
+                          {tx.merchant && <div className="text-xs text-zinc-500 truncate max-w-[240px]">{tx.description}</div>}
+                        </td>
+                        <td className="py-3 px-3 text-xs text-zinc-300 whitespace-nowrap">
+                          {acc?.name || '—'}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <Badge variant={tx.type === 'income' ? 'emerald' : tx.type === 'transfer' ? 'indigo' : 'zinc'}>
+                            {capitalize(tx.category)}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          {proj ? <Badge variant="violet">{proj.name}</Badge> : <span className="text-zinc-600 text-xs">—</span>}
+                        </td>
+                        <td
+                          className={`py-3 px-3 text-right font-semibold tabular-nums whitespace-nowrap ${tx.type === 'income'
+                            ? 'text-emerald-400'
+                            : tx.type === 'transfer'
+                              ? 'text-indigo-400'
+                              : 'text-zinc-100'
+                            }`}
+                        >
+                          {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}
+                          {formatCents(tx.amount, acc?.currency || 'USD')}
+                        </td>
+                        <td className="py-3 px-2 text-right whitespace-nowrap">
+                          <button
+                            onClick={() => openEdit(tx)}
+                            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(tx)}
+                            className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-zinc-800 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <Pagination
+              page={pagination.page}
+              limit={pagination.limit}
+              total={pagination.total}
+              onPageChange={(p) => setFilters({ ...filters, page: p })}
+            />
+          </>
+        )}
+      </div>
+
+      {/* Create / Edit Transaction Modal */}
+      <Modal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editingTx ? 'Edit Transaction' : 'Record Transaction'}
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Account</label>
+              <select
+                required
+                disabled={Boolean(editingTx)}
+                value={form.accountId}
+                onChange={(e) => setForm({ ...form, accountId: e.target.value })}
+                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
+              >
+                {accounts.map((a) => (
+                  <option key={a._id} value={a._id}>{a.name} ({a.currency})</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Type</label>
+              <select
+                value={form.type}
+                onChange={(e) => setForm({ ...form, type: e.target.value })}
+                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+              >
+                {TRANSACTION_TYPES.map((t) => (
+                  <option key={t} value={t}>{capitalize(t)}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Amount</label>
+              <CurrencyInput
+                valueCents={form.amount}
+                onChangeCents={(val) => setForm({ ...form, amount: val })}
+                currency={accountMap[form.accountId]?.currency || 'USD'}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Category</label>
+              <select
+                value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value })}
+                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{capitalize(c)}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Merchant</label>
+              <input
+                type="text"
+                maxLength={255}
+                value={form.merchant}
+                onChange={(e) => setForm({ ...form, merchant: e.target.value })}
+                placeholder="e.g., Whole Foods"
+                className="w-full px-3.5 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Date &amp; Time</label>
+              <input
+                type="datetime-local"
+                required
+                value={form.occurredAt}
+                onChange={(e) => setForm({ ...form, occurredAt: e.target.value })}
+                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Description</label>
+            <input
+              type="text"
+              required
+              maxLength={500}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Brief description of transaction"
+              className="w-full px-3.5 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Project (Optional)</label>
+            <select
+              value={form.projectId}
+              onChange={(e) => setForm({ ...form, projectId: e.target.value })}
+              className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+            >
+              <option value="">None</option>
+              {projects.map((p) => (
+                <option key={p._id} value={p._id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.isReconciled}
+              onChange={(e) => setForm({ ...form, isReconciled: e.target.checked })}
+              className="rounded border-zinc-700 bg-zinc-950 text-indigo-500 focus:ring-indigo-500"
+            />
+            Mark as reconciled with bank statement
+          </label>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
+            <Button type="submit">{editingTx ? 'Save Changes' : 'Save Transaction'}</Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
 }
+
+// ============================================================================
+// VIEW 4: BUDGETS & MONTHLY CATEGORY REPORTS
+// ============================================================================

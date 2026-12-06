@@ -1,467 +1,351 @@
-import { useState, useEffect } from 'react'
-import {
-    Plus,
-    X,
-    Edit2,
-    Trash2,
-    Search,
-    Loader,
-    AlertCircle,
-    TrendingUp,
-} from 'lucide-react'
-import { accountsApi } from '../api'
-import { formatMoney, formatAccountType, formatDate, getAccountTypeIcon } from '../format'
+import { useEffect, useState } from 'react';
+import { Banknote, Building2, Clock, CreditCard, Landmark, Pencil, Plus, Trash2, TrendingUp, Wallet } from 'lucide-react';
+import type { AccountsViewProps } from './types';
+import { ACCOUNT_TYPES, CURRENCIES, capitalize, formatCents, toDateTimeLocalValue } from '../utils';
+import { Badge, Button, CurrencyInput, EmptyState, Modal } from '../components';
 
-interface Account {
-    _id: string
-    name: string
-    type: string
-    currency: string
-    openingBalance: number
-    currentBalance: number
-    isActive: boolean
-    notes?: string
-    createdAt: string
-    updatedAt: string
-}
+export function AccountsView({ api, accounts, onRefresh, addToast, requestConfirm }: AccountsViewProps) {
+  const [pointInTime, setPointInTime] = useState('');
+  const [historicalBalances, setHistoricalBalances] = useState({});
+  const [loadingBalances, setLoadingBalances] = useState(false);
 
-interface CreateAccountForm {
-    name: string
-    type: 'checking' | 'savings' | 'credit' | 'wallet' | 'investment' | 'loan'
-    currency: 'USD' | 'EUR' | 'GBP' | 'CAD' | 'AUD'
-    openingBalance: string
-    notes: string
-}
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingAccount, setEditingAccount] = useState(null);
+  const [form, setForm] = useState({
+    name: '',
+    type: 'checking',
+    currency: 'USD',
+    openingBalance: 0,
+    notes: ''
+  });
 
-interface BalanceQuery {
-    accountId: string
-    atDate: string
-}
+  // Fetch historical balances whenever pointInTime changes
+  useEffect(() => {
+    let active = true;
+    async function fetchBalances() {
+      if (!pointInTime) {
+        setHistoricalBalances({});
+        return;
+      }
+      setLoadingBalances(true);
+      try {
+        const iso = new Date(pointInTime).toISOString();
+        const entries = await Promise.all(
+          accounts.map(async (a) => {
+            const res = await api.getAccountBalance(a._id, iso);
+            return [a._id, res?.data];
+          })
+        );
+        if (active) setHistoricalBalances(Object.fromEntries(entries));
+      } catch (err) {
+        addToast(`Balance lookup failed: ${err.message}`, 'error');
+      } finally {
+        if (active) setLoadingBalances(false);
+      }
+    }
+    fetchBalances();
+    return () => {
+      active = false;
+    };
+  }, [pointInTime, accounts, api, addToast]);
 
-export default function Accounts() {
-    const [accounts, setAccounts] = useState<Account[]>([])
-    const [loading, setLoading] = useState(false)
-    const [error, setError] = useState<string | null>(null)
-    const [showCreateForm, setShowCreateForm] = useState(false)
-    const [editingId, setEditingId] = useState<string | null>(null)
-    const [pointInTimeBalance, setPointInTimeBalance] = useState<Record<string, number | null>>({})
-    const [balanceQueryOpen, setBalanceQueryOpen] = useState<string | null>(null)
+  const applyPreset = (daysAgo) => {
+    if (daysAgo === 0) {
+      setPointInTime('');
+      return;
+    }
+    const d = new Date();
+    if (daysAgo === 'monthStart') {
+      d.setDate(1);
+      d.setHours(0, 0, 0, 0);
+    } else {
+      d.setDate(d.getDate() - daysAgo);
+    }
+    setPointInTime(toDateTimeLocalValue(d.toISOString()));
+  };
 
-    const [formData, setFormData] = useState<CreateAccountForm>({
-        name: '',
-        type: 'checking',
-        currency: 'USD',
-        openingBalance: '0.00',
-        notes: '',
-    })
+  const openCreate = () => {
+    setEditingAccount(null);
+    setForm({ name: '', type: 'checking', currency: 'USD', openingBalance: 0, notes: '' });
+    setModalOpen(true);
+  };
 
-    const [balanceQuery, setBalanceQuery] = useState<BalanceQuery>({
-        accountId: '',
-        atDate: formatDate(new Date()),
-    })
+  const openEdit = (acc) => {
+    setEditingAccount(acc);
+    setForm({
+      name: acc.name,
+      type: acc.type,
+      currency: acc.currency,
+      openingBalance: acc.openingBalance,
+      notes: acc.notes || ''
+    });
+    setModalOpen(true);
+  };
 
-    // Load accounts on mount
-    useEffect(() => {
-        loadAccounts()
-    }, [])
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      if (editingAccount) {
+        await api.updateAccount(editingAccount._id, {
+          name: form.name,
+          type: form.type,
+          openingBalance: form.openingBalance,
+          notes: form.notes
+        });
+        addToast('Account updated successfully', 'success');
+      } else {
+        await api.createAccount(form);
+        addToast('Account created successfully', 'success');
+      }
+      setModalOpen(false);
+      onRefresh();
+    } catch (err) {
+      addToast(err.message, 'error');
+    }
+  };
 
-    const loadAccounts = async () => {
-        setLoading(true)
-        setError(null)
+  const handleDelete = (acc) => {
+    requestConfirm(
+      'Delete Account',
+      `Are you sure you want to archive "${acc.name}"? This performs a soft delete.`,
+      async () => {
         try {
-            const data = (await accountsApi.list()) as Account[]
-            setAccounts(data || [])
+          await api.deleteAccount(acc._id);
+          addToast('Account deleted', 'success');
+          onRefresh();
         } catch (err) {
-            setError(`Failed to load accounts: ${err instanceof Error ? err.message : 'Unknown error'}`)
-        } finally {
-            setLoading(false)
+          addToast(err.message, 'error');
         }
+      }
+    );
+  };
+
+  const getAccountIcon = (type) => {
+    switch (type) {
+      case 'credit':
+        return CreditCard;
+      case 'savings':
+        return Landmark;
+      case 'investment':
+        return TrendingUp;
+      case 'wallet':
+        return Banknote;
+      case 'loan':
+        return Building2;
+      default:
+        return Wallet;
     }
+  };
 
-    const handleCreateOrUpdate = async (e: React.FormEvent) => {
-        e.preventDefault()
-        setError(null)
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">Accounts</h1>
+          <p className="text-sm text-zinc-400 mt-0.5">
+            Manage bank accounts, cards, wallets, and inspect point-in-time balances.
+          </p>
+        </div>
+        <Button onClick={openCreate}>
+          <Plus className="w-4 h-4" /> New Account
+        </Button>
+      </div>
 
-        try {
-            const payload = {
-                name: formData.name,
-                type: formData.type,
-                currency: formData.currency,
-                openingBalance: Math.round(parseFloat(formData.openingBalance) * 100),
-                notes: formData.notes || undefined,
-            }
-
-            if (editingId) {
-                await accountsApi.update(editingId, payload)
-            } else {
-                await accountsApi.create(payload)
-            }
-
-            setFormData({ name: '', type: 'checking', currency: 'USD', openingBalance: '0.00', notes: '' })
-            setEditingId(null)
-            setShowCreateForm(false)
-            loadAccounts()
-        } catch (err) {
-            setError(`Failed to ${editingId ? 'update' : 'create'} account: ${err instanceof Error ? err.message : 'Unknown error'}`)
-        }
-    }
-
-    const handleEdit = (account: Account) => {
-        setEditingId(account._id)
-        setFormData({
-            name: account.name,
-            type: account.type as CreateAccountForm['type'],
-            currency: account.currency as CreateAccountForm['currency'],
-            openingBalance: (account.openingBalance / 100).toFixed(2),
-            notes: account.notes || '',
-        })
-        setShowCreateForm(true)
-    }
-
-    const handleDelete = async (id: string) => {
-        if (!confirm('Are you sure you want to delete this account?')) return
-
-        try {
-            await accountsApi.delete(id)
-            loadAccounts()
-        } catch (err) {
-            setError(`Failed to delete account: ${err instanceof Error ? err.message : 'Unknown error'}`)
-        }
-    }
-
-    const handleQueryPointInTime = async (e: React.FormEvent) => {
-        e.preventDefault()
-        setError(null)
-
-        try {
-            const balance = await accountsApi.getBalance(balanceQuery.accountId, balanceQuery.atDate) as any
-            setPointInTimeBalance((prev) => ({
-                ...prev,
-                [balanceQuery.accountId]: balance?.data?.balance || 0,
-            }))
-        } catch (err) {
-            setError(`Failed to fetch balance: ${err instanceof Error ? err.message : 'Unknown error'}`)
-        }
-    }
-
-    const handleCancel = () => {
-        setEditingId(null)
-        setFormData({ name: '', type: 'checking', currency: 'USD', openingBalance: '0.00', notes: '' })
-        setShowCreateForm(false)
-    }
-
-    if (loading && accounts.length === 0) {
-        return (
-            <div className="flex items-center justify-center py-12">
-                <Loader className="w-8 h-8 text-purple-600 animate-spin" />
+      {/* Point-in-Time Balance Explorer */}
+      <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+            <Clock className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-sm font-semibold text-zinc-100">Point-in-Time Balance Explorer</div>
+            <div className="text-xs text-zinc-400">
+              {pointInTime
+                ? `Showing historical balances as of ${new Date(pointInTime).toLocaleString()}`
+                : 'Showing real-time current balances'}
             </div>
-        )
-    }
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant={!pointInTime ? 'primary' : 'secondary'} size="sm" onClick={() => applyPreset(0)}>
+            Now
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => applyPreset(7)}>
+            7d ago
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => applyPreset(30)}>
+            30d ago
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => applyPreset('monthStart')}>
+            Start of Month
+          </Button>
+          <input
+            type="datetime-local"
+            value={pointInTime}
+            onChange={(e) => setPointInTime(e.target.value)}
+            className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-indigo-500"
+          />
+        </div>
+      </div>
 
-    return (
-        <div className="space-y-6">
-            {/* Header */}
-            <div className="flex items-center justify-between">
-                <div>
-                    <h2 className="text-3xl font-bold text-slate-900 dark:text-white">Accounts</h2>
-                    <p className="text-slate-600 dark:text-slate-400 mt-1">
-                        Manage your bank accounts and cash accounts
-                    </p>
-                </div>
-                <button
-                    onClick={() => {
-                        if (showCreateForm && !editingId) {
-                            handleCancel()
-                        } else {
-                            setShowCreateForm(true)
-                        }
-                    }}
-                    className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg transition-colors flex items-center gap-2"
-                >
-                    {showCreateForm && !editingId ? (
-                        <>
-                            <X className="w-4 h-4" />
-                            Cancel
-                        </>
-                    ) : (
-                        <>
-                            <Plus className="w-4 h-4" />
-                            New Account
-                        </>
-                    )}
-                </button>
-            </div>
+      {/* Accounts Grid */}
+      {accounts.length === 0 ? (
+        <EmptyState
+          icon={Wallet}
+          title="No accounts yet"
+          description="Create your first checking, savings, or credit card account."
+          action={<Button onClick={openCreate}><Plus className="w-4 h-4" /> Create Account</Button>}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {accounts.map((acc) => {
+            const Icon = getAccountIcon(acc.type);
+            const hist = historicalBalances[acc._id];
+            const displayedBalance = pointInTime && hist ? hist.balance : acc.currentBalance;
+            const isNegative = displayedBalance < 0;
 
-            {/* Error Alert */}
-            {error && (
-                <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 text-red-700 dark:text-red-400 flex items-start gap-3">
-                    <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                </div>
-            )}
-
-            {/* Create/Edit Form */}
-            {showCreateForm && (
-                <div className="bg-white dark:bg-slate-800 rounded-lg shadow-md border border-slate-200 dark:border-slate-700 p-6">
-                    <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4">
-                        {editingId ? 'Edit Account' : 'Create New Account'}
-                    </h3>
-
-                    <form onSubmit={handleCreateOrUpdate} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Account Name *
-                            </label>
-                            <input
-                                type="text"
-                                required
-                                value={formData.name}
-                                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                                placeholder="e.g., Checking Account"
-                            />
-                        </div>
-
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Account Type *
-                            </label>
-                            <select
-                                value={formData.type}
-                                onChange={(e) => setFormData({ ...formData, type: e.target.value as CreateAccountForm['type'] })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                            >
-                                <option value="checking">Checking</option>
-                                <option value="savings">Savings</option>
-                                <option value="credit">Credit Card</option>
-                                <option value="wallet">Wallet</option>
-                                <option value="investment">Investment</option>
-                                <option value="loan">Loan</option>
-                            </select>
-                        </div>
-
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Currency *
-                            </label>
-                            <select
-                                value={formData.currency}
-                                onChange={(e) => setFormData({ ...formData, currency: e.target.value as CreateAccountForm['currency'] })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                            >
-                                <option value="USD">USD ($)</option>
-                                <option value="EUR">EUR (€)</option>
-                                <option value="GBP">GBP (£)</option>
-                                <option value="CAD">CAD (C$)</option>
-                                <option value="AUD">AUD (A$)</option>
-                            </select>
-                        </div>
-
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Opening Balance *
-                            </label>
-                            <input
-                                type="number"
-                                step="0.01"
-                                required
-                                value={formData.openingBalance}
-                                onChange={(e) => setFormData({ ...formData, openingBalance: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                                placeholder="0.00"
-                            />
-                        </div>
-
-                        <div className="md:col-span-2">
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                Notes
-                            </label>
-                            <textarea
-                                value={formData.notes}
-                                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 outline-none"
-                                placeholder="Optional notes about this account"
-                                rows={2}
-                            />
-                        </div>
-
-                        <div className="md:col-span-2 flex gap-3">
-                            <button
-                                type="submit"
-                                className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-6 rounded-lg transition-colors"
-                            >
-                                {editingId ? 'Update Account' : 'Create Account'}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleCancel}
-                                className="bg-slate-300 dark:bg-slate-600 hover:bg-slate-400 dark:hover:bg-slate-500 text-slate-900 dark:text-white font-medium py-2 px-6 rounded-lg transition-colors"
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            )}
-
-            {/* Point-in-Time Balance Query */}
-            <div className="bg-white dark:bg-slate-800 rounded-lg shadow-md border border-slate-200 dark:border-slate-700 p-6">
-                <div className="flex items-center gap-2 mb-4">
-                    <Search className="w-5 h-5 text-slate-900 dark:text-white" />
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                        Query Point-in-Time Balance
-                    </h3>
-                </div>
-                <form onSubmit={handleQueryPointInTime} className="flex gap-3 items-end">
-                    <div className="flex-1">
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                            Select Account
-                        </label>
-                        <select
-                            value={balanceQuery.accountId}
-                            onChange={(e) => setBalanceQuery({ ...balanceQuery, accountId: e.target.value })}
-                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                        >
-                            <option value="">Choose an account...</option>
-                            {accounts.map((acc) => (
-                                <option key={acc._id} value={acc._id}>
-                                    {acc.name} ({acc.currency})
-                                </option>
-                            ))}
-                        </select>
+            return (
+              <div
+                key={acc._id}
+                className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-zinc-700 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="p-2.5 rounded-xl bg-zinc-800/90 text-indigo-400 border border-zinc-700/60">
+                      <Icon className="w-5 h-5" />
                     </div>
-
-                    <div className="flex-1">
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                            Date
-                        </label>
-                        <input
-                            type="date"
-                            value={balanceQuery.atDate}
-                            onChange={(e) => setBalanceQuery({ ...balanceQuery, atDate: e.target.value })}
-                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                        />
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-zinc-100 truncate">{acc.name}</h3>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <Badge variant="zinc">{capitalize(acc.type)}</Badge>
+                        <Badge variant="indigo">{acc.currency}</Badge>
+                      </div>
                     </div>
-
+                  </div>
+                  <div className="flex items-center gap-1">
                     <button
-                        type="submit"
-                        className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-6 rounded-lg transition-colors h-10 flex items-center gap-2"
+                      onClick={() => openEdit(acc)}
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                      title="Edit account"
                     >
-                        <Search className="w-4 h-4" />
-                        Query
+                      <Pencil className="w-3.5 h-3.5" />
                     </button>
-                </form>
-            </div>
+                    <button
+                      onClick={() => handleDelete(acc)}
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-zinc-800 cursor-pointer"
+                      title="Delete account"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
 
-            {/* Accounts List */}
+                <div>
+                  <div className="text-xs text-zinc-500 mb-0.5">
+                    {pointInTime ? 'Historical Balance' : 'Current Balance'}
+                  </div>
+                  <div
+                    className={`text-2xl font-semibold tabular-nums tracking-tight ${loadingBalances
+                      ? 'opacity-50'
+                      : isNegative
+                        ? 'text-rose-400'
+                        : 'text-emerald-400'
+                      }`}
+                  >
+                    {formatCents(displayedBalance, acc.currency)}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-500">
+                  <span>Opening: {formatCents(acc.openingBalance, acc.currency)}</span>
+                  {acc.notes && <span className="truncate max-w-[160px]" title={acc.notes}>{acc.notes}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Create / Edit Account Modal */}
+      <Modal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editingAccount ? 'Edit Account' : 'Create New Account'}
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Account Name</label>
+            <input
+              type="text"
+              required
+              maxLength={255}
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="e.g., Primary Checking"
+              className="w-full px-3.5 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
             <div>
-                {accounts.length === 0 ? (
-                    <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700 p-8 text-center">
-                        <p className="text-slate-600 dark:text-slate-400 text-lg">
-                            No accounts yet. Create your first account to get started!
-                        </p>
-                    </div>
-                ) : (
-                    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                        {accounts.map((account) => (
-                            <div
-                                key={account._id}
-                                className="bg-white dark:bg-slate-800 rounded-lg shadow-md border border-slate-200 dark:border-slate-700 p-6 hover:shadow-lg transition-shadow"
-                            >
-                                {/* Account Header */}
-                                <div className="flex items-start justify-between mb-4">
-                                    <div>
-                                        <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                                            {account.name}
-                                        </h3>
-                                        <div className="flex items-center gap-2 mt-1">
-                                            {(() => {
-                                                const Icon = getAccountTypeIcon(account.type)
-                                                return (
-                                                    <>
-                                                        <Icon className="w-4 h-4 text-slate-600 dark:text-slate-400" />
-                                                        <p className="text-sm text-slate-600 dark:text-slate-400">
-                                                            {formatAccountType(account.type)}
-                                                        </p>
-                                                    </>
-                                                )
-                                            })()}
-                                        </div>
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <button
-                                            onClick={() => handleEdit(account)}
-                                            className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
-                                            title="Edit account"
-                                        >
-                                            <Edit2 className="w-4 h-4" />
-                                        </button>
-                                        <button
-                                            onClick={() => handleDelete(account._id)}
-                                            className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
-                                            title="Delete account"
-                                        >
-                                            <Trash2 className="w-4 h-4" />
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Account Details */}
-                                <div className="space-y-3 mb-4 pb-4 border-b border-slate-200 dark:border-slate-700">
-                                    <div className="flex justify-between text-sm">
-                                        <span className="text-slate-600 dark:text-slate-400">Currency:</span>
-                                        <span className="font-medium text-slate-900 dark:text-white">
-                                            {account.currency}
-                                        </span>
-                                    </div>
-                                    <div className="flex justify-between text-sm">
-                                        <span className="text-slate-600 dark:text-slate-400">Opening Balance:</span>
-                                        <span className="font-medium text-slate-900 dark:text-white">
-                                            {formatMoney(account.openingBalance, account.currency)}
-                                        </span>
-                                    </div>
-                                    {account.notes && (
-                                        <div className="flex justify-between text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Notes:</span>
-                                            <span className="font-medium text-slate-900 dark:text-white text-right max-w-xs">
-                                                {account.notes}
-                                            </span>
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* Balance Info */}
-                                <div className="space-y-2">
-                                    <div>
-                                        <div className="flex items-center gap-2 mb-1">
-                                            <TrendingUp className="w-4 h-4 text-slate-600 dark:text-slate-400" />
-                                            <p className="text-xs text-slate-600 dark:text-slate-400">Current Balance</p>
-                                        </div>
-                                        <p className="text-lg font-bold text-slate-900 dark:text-white">
-                                            {formatMoney(account.currentBalance, account.currency)}
-                                        </p>
-                                    </div>
-
-                                    {pointInTimeBalance[account._id] !== undefined && (
-                                        <div className="mt-3 p-2 bg-blue-50 dark:bg-blue-900/20 rounded border border-blue-200 dark:border-blue-800">
-                                            <p className="text-xs text-blue-600 dark:text-blue-400 mb-1">
-                                                Balance on {balanceQuery.atDate}
-                                            </p>
-                                            <p className="text-lg font-bold text-blue-700 dark:text-blue-300">
-                                                {formatMoney(pointInTimeBalance[account._id] || 0, account.currency)}
-                                            </p>
-                                        </div>
-                                    )}
-
-                                    <div className="pt-2 text-xs text-slate-500 dark:text-slate-500">
-                                        Created: {formatDate(account.createdAt)}
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Account Type</label>
+              <select
+                value={form.type}
+                onChange={(e) => setForm({ ...form, type: e.target.value })}
+                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+              >
+                {ACCOUNT_TYPES.map((t) => (
+                  <option key={t} value={t}>{capitalize(t)}</option>
+                ))}
+              </select>
             </div>
-        </div >
-    )
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Currency</label>
+              <select
+                value={form.currency}
+                disabled={Boolean(editingAccount)}
+                onChange={(e) => setForm({ ...form, currency: e.target.value })}
+                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
+              >
+                {CURRENCIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Opening Balance</label>
+            <CurrencyInput
+              valueCents={form.openingBalance}
+              onChangeCents={(val) => setForm({ ...form, openingBalance: val })}
+              currency={form.currency}
+              allowNegative
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Notes</label>
+            <textarea
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              placeholder="Optional account details..."
+              className="w-full px-3.5 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
+            <Button type="submit">{editingAccount ? 'Save Changes' : 'Create Account'}</Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
 }
+
+// ============================================================================
+// VIEW 3: TRANSACTIONS
+// ============================================================================

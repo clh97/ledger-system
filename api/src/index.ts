@@ -1,5 +1,6 @@
 // Application bootstrap: wire middleware, routes, and database connection, then listen.
 import express from 'express';
+import cors from 'cors';
 import { config } from './config';
 import { connectDb } from './db';
 import { errorHandler } from './middleware/errorHandler';
@@ -12,6 +13,7 @@ import insightsRouter from './routes/insights';
 
 const app = express();
 
+app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:5173' }));
 app.use(express.json());
 
 app.get('/health', (_req, res) => {
