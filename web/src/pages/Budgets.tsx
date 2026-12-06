@@ -1,32 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, PieChart, Plus } from 'lucide-react';
 import type { BudgetsViewProps } from './types';
+import { useBudgetsQuery, useCreateBudgetMutation, useMonthlyCategoriesQuery } from '../api/queries';
 import { CATEGORIES, capitalize, formatCents, getCurrentMonthStr } from '../utils';
 import { Button, CategoryBreakdownChart, CurrencyInput, EmptyState, Modal, StatCard } from '../components';
 
-export function BudgetsView({ api, addToast, demoTick }: BudgetsViewProps) {
+export function BudgetsView({ api, addToast }: BudgetsViewProps) {
   const [month, setMonth] = useState(getCurrentMonthStr());
-  const [budgets, setBudgets] = useState([]);
-  const [report, setReport] = useState({ data: [], summary: { totalIncome: 0, totalExpense: 0, categories: 0 } });
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({ month: getCurrentMonthStr(), category: 'groceries', limit: 50000, notes: '' });
-
-  const loadData = useCallback(async () => {
-    try {
-      const [budRes, repRes] = await Promise.all([
-        api.listBudgets(month),
-        api.getMonthlyCategories(month)
-      ]);
-      setBudgets(budRes?.data || []);
-      setReport(repRes || { data: [], summary: { totalIncome: 0, totalExpense: 0, categories: 0 } });
-    } catch (err) {
-      addToast(`Failed to load monthly report: ${err.message}`, 'error');
-    }
-  }, [api, month, addToast]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData, demoTick]);
+  const budgetsQuery = useBudgetsQuery(api, month);
+  const monthlyReportQuery = useMonthlyCategoriesQuery(api, month);
+  const createBudgetMutation = useCreateBudgetMutation(api);
+  const budgets = budgetsQuery.data ?? [];
+  const report = monthlyReportQuery.data || { data: [], summary: { totalIncome: 0, totalExpense: 0, categories: 0 } };
 
   const handleCreateBudget = async (e) => {
     e.preventDefault();
@@ -35,10 +22,9 @@ export function BudgetsView({ api, addToast, demoTick }: BudgetsViewProps) {
       return;
     }
     try {
-      await api.createBudget({ ...form, month });
+      await createBudgetMutation.mutateAsync({ ...form, month });
       addToast(`Budget saved for ${capitalize(form.category)}`, 'success');
       setModalOpen(false);
-      loadData();
     } catch (err) {
       addToast(err.message, 'error');
     }
@@ -54,6 +40,12 @@ export function BudgetsView({ api, addToast, demoTick }: BudgetsViewProps) {
           <p className="text-sm text-zinc-400 mt-0.5">
             Track monthly expenses classified by category against your spending limits.
           </p>
+          {monthlyReportQuery.isFetching && !monthlyReportQuery.isLoading && (
+            <p className="text-[11px] text-zinc-500 mt-1">Refreshing report data…</p>
+          )}
+          {!monthlyReportQuery.isFetching && monthlyReportQuery.isStale && (
+            <p className="text-[11px] text-amber-300 mt-1">Showing stale report data.</p>
+          )}
         </div>
         <div className="flex items-center gap-3">
           <input
@@ -69,6 +61,9 @@ export function BudgetsView({ api, addToast, demoTick }: BudgetsViewProps) {
       </div>
 
       {/* Monthly Summary Bar */}
+      {monthlyReportQuery.isLoading ? (
+        <div className="text-sm text-zinc-400">Loading monthly report...</div>
+      ) : null}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatCard
           title="Monthly Income"
@@ -97,6 +92,14 @@ export function BudgetsView({ api, addToast, demoTick }: BudgetsViewProps) {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5">
           <h2 className="text-base font-semibold text-zinc-100 mb-4">Spending vs. Budget Limits</h2>
+          {monthlyReportQuery.isError ? (
+            <div className="text-sm text-rose-300">
+              Failed to load monthly report.
+              <div className="mt-3">
+                <Button size="sm" onClick={() => monthlyReportQuery.refetch()}>Retry</Button>
+              </div>
+            </div>
+          ) : null}
           <CategoryBreakdownChart categories={report.data || []} budgets={budgets} />
         </div>
 

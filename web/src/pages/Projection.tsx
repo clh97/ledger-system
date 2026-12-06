@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pencil, Plus, Repeat, Trash2 } from 'lucide-react';
 import type { ProjectionViewProps } from './types';
+import {
+  useCreateScheduledItemMutation,
+  useDeleteScheduledItemMutation,
+  useProjectionQuery,
+  useScheduledItemsQuery,
+  useUpdateScheduledItemMutation
+} from '../api/queries';
 import { RECURRENCES, SCHEDULED_TYPES, capitalize, daysFromNowISO, formatCents, formatDate, toDateInputValue } from '../utils';
 import { Badge, Button, CurrencyInput, EmptyState, Modal, ProjectionChart } from '../components';
 
-export function ProjectionView({ api, accounts, projects, addToast, requestConfirm, demoTick }: ProjectionViewProps) {
+export function ProjectionView({ api, accounts, addToast, requestConfirm }: ProjectionViewProps) {
   const [selectedAccountId, setSelectedAccountId] = useState('ALL');
   const [days, setDays] = useState(90);
   const [includeInactive, setIncludeInactive] = useState(false);
-
-  const [projection, setProjection] = useState({ data: [], summary: {} });
-  const [scheduledItems, setScheduledItems] = useState([]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
@@ -29,26 +33,16 @@ export function ProjectionView({ api, accounts, projects, addToast, requestConfi
   });
 
   const accountMap = useMemo(() => Object.fromEntries(accounts.map((a) => [a._id, a])), [accounts]);
-
-  const loadProjectionData = useCallback(async () => {
-    try {
-      const [projRes, itemsRes] = await Promise.all([
-        api.projectBalance(selectedAccountId, days),
-        api.listScheduledItems({
-          accountId: selectedAccountId === 'ALL' ? undefined : selectedAccountId,
-          includeInactive
-        })
-      ]);
-      setProjection(projRes || { data: [], summary: {} });
-      setScheduledItems(itemsRes?.data || []);
-    } catch (err) {
-      addToast(`Failed to load projection: ${err.message}`, 'error');
-    }
-  }, [api, selectedAccountId, days, includeInactive, addToast]);
-
-  useEffect(() => {
-    loadProjectionData();
-  }, [loadProjectionData, demoTick]);
+  const projectionQuery = useProjectionQuery(api, selectedAccountId, days);
+  const scheduledItemsQuery = useScheduledItemsQuery(api, {
+    accountId: selectedAccountId === 'ALL' ? undefined : selectedAccountId,
+    includeInactive
+  });
+  const createScheduledItemMutation = useCreateScheduledItemMutation(api);
+  const updateScheduledItemMutation = useUpdateScheduledItemMutation(api);
+  const deleteScheduledItemMutation = useDeleteScheduledItemMutation(api);
+  const projection = projectionQuery.data || { data: [], summary: {} };
+  const scheduledItems = scheduledItemsQuery.data || [];
 
   const openCreate = () => {
     setEditingItem(null);
@@ -108,14 +102,13 @@ export function ProjectionView({ api, accounts, projects, addToast, requestConfi
     try {
       if (editingItem) {
         const { accountId, ...updatePayload } = payload;
-        await api.updateScheduledItem(editingItem._id, updatePayload);
+        await updateScheduledItemMutation.mutateAsync({ id: editingItem._id, payload: updatePayload });
         addToast('Scheduled item updated', 'success');
       } else {
-        await api.createScheduledItem(payload);
+        await createScheduledItemMutation.mutateAsync(payload);
         addToast('Scheduled item created', 'success');
       }
       setModalOpen(false);
-      loadProjectionData();
     } catch (err) {
       addToast(err.message, 'error');
     }
@@ -127,9 +120,8 @@ export function ProjectionView({ api, accounts, projects, addToast, requestConfi
       `Remove "${item.description}" from your future cash flow schedule?`,
       async () => {
         try {
-          await api.deleteScheduledItem(item._id);
+          await deleteScheduledItemMutation.mutateAsync(item._id);
           addToast('Scheduled item deleted', 'success');
-          loadProjectionData();
         } catch (err) {
           addToast(err.message, 'error');
         }
@@ -150,6 +142,12 @@ export function ProjectionView({ api, accounts, projects, addToast, requestConfi
           <p className="text-sm text-zinc-400 mt-0.5">
             Forecast future balances using recurring bills, paychecks, and upcoming one-time items.
           </p>
+          {(projectionQuery.isFetching || scheduledItemsQuery.isFetching) && !(projectionQuery.isLoading || scheduledItemsQuery.isLoading) && (
+            <p className="text-[11px] text-zinc-500 mt-1">Refreshing projection data…</p>
+          )}
+          {!projectionQuery.isFetching && projectionQuery.isStale && (
+            <p className="text-[11px] text-amber-300 mt-1">Showing stale projection data.</p>
+          )}
         </div>
         <Button onClick={openCreate}>
           <Plus className="w-4 h-4" /> Add Scheduled Item
@@ -191,6 +189,15 @@ export function ProjectionView({ api, accounts, projects, addToast, requestConfi
 
       {/* Interactive Chart */}
       <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5">
+        {projectionQuery.isError ? (
+          <div className="text-sm text-rose-300 mb-4">
+            Failed to load projection.
+            <div className="mt-3">
+              <Button size="sm" onClick={() => projectionQuery.refetch()}>Retry</Button>
+            </div>
+          </div>
+        ) : null}
+        {projectionQuery.isLoading ? <div className="text-sm text-zinc-400 mb-4">Loading projection...</div> : null}
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-semibold text-zinc-100">Projected Balance Trajectory</h2>
           {projection.data?.length > 0 && (

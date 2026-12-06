@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, RefreshCw, Sparkles } from 'lucide-react';
 import type { InsightsViewProps } from './types';
+import { useGenerateInsightsReportMutation } from '../api/queries';
 import { capitalize, formatCents, formatDate } from '../utils';
 import { Badge, Button } from '../components';
 
 export function InsightsView({ api, transactions, addToast }: InsightsViewProps) {
-  const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState(false);
   const [apiReportText, setApiReportText] = useState('');
+  const generateInsightsMutation = useGenerateInsightsReportMutation(api);
 
   // Client-side analytical grouping (merchant & category) + top expensive highlights
   const analytics = useMemo(() => {
@@ -45,16 +46,13 @@ export function InsightsView({ api, transactions, addToast }: InsightsViewProps)
   }, [transactions]);
 
   const handleGenerate = async () => {
-    setGenerating(true);
     try {
-      const res = await api.generateInsightsReport();
+      const res = await generateInsightsMutation.mutateAsync();
       setApiReportText(res?.report || '');
       setGenerated(true);
       addToast('AI Spending Insights Report generated', 'success');
     } catch (err) {
       addToast(`Failed to generate report: ${err.message}`, 'error');
-    } finally {
-      setGenerating(false);
     }
   };
 
@@ -70,8 +68,8 @@ export function InsightsView({ api, transactions, addToast }: InsightsViewProps)
             Group similar transactions by merchant &amp; category and highlight your most expensive outflows.
           </p>
         </div>
-        <Button variant="primary" size="lg" onClick={handleGenerate} disabled={generating}>
-          {generating ? (
+        <Button variant="primary" size="lg" onClick={handleGenerate} disabled={generateInsightsMutation.isPending}>
+          {generateInsightsMutation.isPending ? (
             <>
               <RefreshCw className="w-4 h-4 animate-spin" /> Analyzing Transactions...
             </>
@@ -94,7 +92,7 @@ export function InsightsView({ api, transactions, addToast }: InsightsViewProps)
               Click the button above to call <code className="text-indigo-400">POST /insights/report</code>, group recurring merchants, and surface your highest-cost transactions.
             </p>
           </div>
-          <Button onClick={handleGenerate} disabled={generating}>
+          <Button onClick={handleGenerate} disabled={generateInsightsMutation.isPending}>
             <Sparkles className="w-4 h-4" /> Generate Report Now
           </Button>
         </div>
