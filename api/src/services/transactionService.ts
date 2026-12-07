@@ -14,6 +14,7 @@ import { Account } from '../models/account';
 import { createAppError } from '../middleware/errorHandler';
 import { logger } from '../utils/logger';
 import { updateCurrentBalance } from './accountService';
+import { updateProjectMetrics } from './projectService';
 
 /**
  * Query options for filtering transactions.
@@ -158,6 +159,10 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
     // Update account's cached balance asynchronously
     await updateCurrentBalance(input.accountId);
 
+    if (input.projectId) {
+      await updateProjectMetrics(input.projectId);
+    }
+
     return transaction.toObject();
   } catch (error) {
     logger.error('Failed to create transaction', error);
@@ -214,6 +219,17 @@ export async function updateTransaction(
     // Update account's cached balance
     await updateCurrentBalance(originalTransaction.accountId.toString());
 
+    const originalProjectId = originalTransaction.projectId?.toString();
+    const updatedProjectId = input.projectId ?? originalProjectId;
+
+    if (originalProjectId && originalProjectId !== updatedProjectId) {
+      await updateProjectMetrics(originalProjectId);
+    }
+
+    if (updatedProjectId) {
+      await updateProjectMetrics(updatedProjectId);
+    }
+
     return transaction;
   } catch (error) {
     if (error instanceof Error && error.message.includes('Transaction not found')) {
@@ -244,6 +260,10 @@ export async function deleteTransaction(transactionId: string): Promise<void> {
 
     // Update account's cached balance
     await updateCurrentBalance(transaction.accountId.toString());
+
+    if (transaction.projectId) {
+      await updateProjectMetrics(transaction.projectId.toString());
+    }
   } catch (error) {
     if (error instanceof Error && error.message.includes('Transaction not found')) {
       throw error;

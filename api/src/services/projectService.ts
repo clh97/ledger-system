@@ -38,7 +38,55 @@ export interface ProjectDetails {
  */
 export async function listProjects(): Promise<IProject[]> {
   try {
-    return await Project.find().lean().sort({ startDate: -1 });
+    const projects = await Project.find().lean().sort({ startDate: -1 });
+
+    if (projects.length === 0) {
+      return projects;
+    }
+
+    const projectIds = projects.map((project) => project._id);
+    const metrics = await Transaction.aggregate<{
+      _id: Types.ObjectId;
+      currentSpend: number;
+      transactionCount: number;
+    }>([
+      { $match: { projectId: { $in: projectIds } } },
+      {
+        $group: {
+          _id: '$projectId',
+          currentSpend: {
+            $sum: {
+              $cond: [{ $eq: ['$type', 'expense'] }, '$amount', 0],
+            },
+          },
+          transactionCount: { $sum: 1 },
+        },
+      },
+    ]);
+
+    const metricsByProjectId = new Map(
+      metrics.map((metric) => [
+        metric._id.toString(),
+        {
+          currentSpend: metric.currentSpend,
+          transactionCount: metric.transactionCount,
+        },
+      ])
+    );
+
+    for (const project of projects) {
+      const metric = metricsByProjectId.get(project._id.toString());
+      if (!metric) {
+        project.currentSpend = 0;
+        project.transactionCount = 0;
+        continue;
+      }
+
+      project.currentSpend = metric.currentSpend;
+      project.transactionCount = metric.transactionCount;
+    }
+
+    return projects;
   } catch (error) {
     logger.error('Failed to list projects', error);
     throw error;

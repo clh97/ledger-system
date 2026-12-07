@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertTriangle, FolderKanban, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { ProjectsViewProps } from './types';
 import {
@@ -20,6 +20,19 @@ export function ProjectsView({ api, projects, addToast, requestConfirm }: Projec
   const deleteProjectMutation = useDeleteProjectMutation(api);
   const projectTransactionsQuery = useProjectTransactionsQuery(api, detailProject?._id ?? null);
   const detailTxs = projectTransactionsQuery.data ?? [];
+  const detailTotalSpend = useMemo(() => {
+    if (!detailProject) {
+      return 0;
+    }
+
+    if (detailTxs.length === 0) {
+      return detailProject.currentSpend || 0;
+    }
+
+    return detailTxs
+      .filter((tx) => tx.type === 'expense')
+      .reduce((sum, tx) => sum + tx.amount, 0);
+  }, [detailProject, detailTxs]);
 
   const [form, setForm] = useState({
     name: '',
@@ -243,7 +256,7 @@ export function ProjectsView({ api, projects, addToast, requestConfirm }: Projec
               <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
                 <div className="text-[11px] text-zinc-500">Total Spend</div>
                 <div className="text-lg font-semibold text-zinc-100 tabular-nums mt-0.5">
-                  {formatCents(detailProject.currentSpend || 0)}
+                  {formatCents(detailTotalSpend)}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
