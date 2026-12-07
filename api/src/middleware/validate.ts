@@ -3,7 +3,7 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { ZodSchema } from 'zod';
+import { ZodError, ZodSchema } from 'zod';
 import { createAppError } from './errorHandler';
 
 /**
@@ -28,10 +28,23 @@ export function validateQuery(schema: ZodSchema) {
   return (req: Request, res: Response, next: NextFunction): void => {
     try {
       const validated = schema.parse(req.query);
-      req.query = validated as any;
+
+      const currentQuery = req.query as Record<string, unknown>;
+      const nextQuery = validated as Record<string, unknown>;
+
+      for (const key of Object.keys(currentQuery)) {
+        delete currentQuery[key];
+      }
+
+      Object.assign(currentQuery, nextQuery);
       next();
     } catch (error) {
-      next(createAppError('VALIDATION_ERROR', 'Invalid query parameters', 400, error));
+      if (error instanceof ZodError) {
+        next(createAppError('VALIDATION_ERROR', 'Invalid query parameters', 400, error.issues));
+        return;
+      }
+
+      next(error);
     }
   };
 }

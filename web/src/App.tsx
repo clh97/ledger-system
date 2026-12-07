@@ -29,6 +29,7 @@ export default function App() {
   const [apiMode, setApiMode] = useState<'demo' | 'live'>('live'); // 'demo' | 'live'
   const [toasts, setToasts] = useState<Array<{ id: number; message: string; type: ToastType }>>([]);
   const queryClient = useQueryClient();
+  const previousApiModeRef = useRef<'demo' | 'live'>(apiMode);
 
   // Demo Store
   const demoStoreRef = useRef<ReturnType<typeof createSeedData> | null>(null);
@@ -77,6 +78,11 @@ export default function App() {
   }, [healthQuery]);
 
   useEffect(() => {
+    if (previousApiModeRef.current === apiMode) {
+      return;
+    }
+
+    previousApiModeRef.current = apiMode;
     queryClient.clear();
   }, [apiMode, queryClient]);
 
