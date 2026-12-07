@@ -4,16 +4,31 @@ import { capitalize, formatCents } from '../utils';
 import { Badge } from './Badge';
 import { EmptyState } from './EmptyState';
 
-export function CategoryBreakdownChart({ categories, budgets = [] }) {
+interface CategoryRow {
+  category: string;
+  expense: number;
+}
+
+interface CategoryBudget {
+  category: string;
+  limit: number;
+}
+
+interface CategoryBreakdownChartProps {
+  categories: CategoryRow[];
+  budgets?: CategoryBudget[];
+}
+
+export function CategoryBreakdownChart({ categories, budgets = [] }: CategoryBreakdownChartProps) {
   const budgetMap = useMemo(() => {
-    const m = {};
+    const m: Record<string, CategoryBudget> = {};
     budgets.forEach((b) => {
       m[b.category] = b;
     });
     return m;
   }, [budgets]);
 
-  const toCents = (value) => {
+  const toCents = (value: number | undefined) => {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : 0;
   };

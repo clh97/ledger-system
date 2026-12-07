@@ -1,6 +1,6 @@
 import { CURRENCIES, CURRENCY_SYMBOLS } from './constants';
 
-export function formatCents(cents, currency = 'USD', showSign = false) {
+export function formatCents(cents: number, currency = 'USD', showSign = false): string {
   const safeCents = Number.isFinite(cents) ? cents : 0;
   const amount = safeCents / 100;
   try {
@@ -14,13 +14,13 @@ export function formatCents(cents, currency = 'USD', showSign = false) {
     if (showSign && safeCents > 0) return `+${formatted}`;
     return formatted;
   } catch {
-    const sym = CURRENCY_SYMBOLS[currency] || '$';
+    const sym = (CURRENCY_SYMBOLS as Record<string, string>)[currency] || '$';
     const prefix = safeCents < 0 ? '-' : showSign && safeCents > 0 ? '+' : '';
     return `${prefix}${sym}${Math.abs(amount).toFixed(2)}`;
   }
 }
 
-export function formatDate(isoString) {
+export function formatDate(isoString: string | undefined): string {
   if (!isoString) return '—';
   const d = new Date(isoString);
   if (Number.isNaN(d.getTime())) return '—';
@@ -31,14 +31,14 @@ export function formatDate(isoString) {
   });
 }
 
-export function toDateInputValue(isoString) {
+export function toDateInputValue(isoString: string | undefined): string {
   if (!isoString) return '';
   const d = new Date(isoString);
   if (Number.isNaN(d.getTime())) return '';
   return d.toISOString().slice(0, 10);
 }
 
-export function toDateTimeLocalValue(isoString) {
+export function toDateTimeLocalValue(isoString: string | undefined): string {
   if (!isoString) return '';
   const d = new Date(isoString);
   if (Number.isNaN(d.getTime())) return '';
@@ -51,7 +51,7 @@ export function getCurrentMonthStr() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
-export function capitalize(str) {
+export function capitalize(str: string): string {
   if (!str) return '';
   return str.charAt(0).toUpperCase() + str.slice(1);
 }

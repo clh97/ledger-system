@@ -1,10 +1,20 @@
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
+import type { ReactNode } from 'react';
 
-export function Modal({ isOpen, onClose, title, subtitle, children, maxWidth = 'max-w-lg' }) {
+interface ModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  children: ReactNode;
+  maxWidth?: string;
+}
+
+export function Modal({ isOpen, onClose, title, subtitle, children, maxWidth = 'max-w-lg' }: ModalProps) {
   useEffect(() => {
     if (!isOpen) return;
-    const onKey = (e) => {
+    const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);

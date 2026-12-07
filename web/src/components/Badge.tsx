@@ -1,4 +1,14 @@
-export function Badge({ children, variant = 'zinc', className = '' }) {
+import type { ReactNode } from 'react';
+
+type BadgeVariant = 'zinc' | 'emerald' | 'rose' | 'indigo' | 'amber' | 'violet';
+
+interface BadgeProps {
+  children: ReactNode;
+  variant?: BadgeVariant;
+  className?: string;
+}
+
+export function Badge({ children, variant = 'zinc', className = '' }: BadgeProps) {
   const styles = {
     zinc: 'bg-zinc-800/90 text-zinc-300 border-zinc-700/80',
     emerald: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25',

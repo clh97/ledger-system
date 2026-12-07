@@ -1,3 +1,11 @@
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
+
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  children: ReactNode;
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'emerald';
+  size?: 'sm' | 'md' | 'lg';
+}
+
 export function Button({
   children,
   variant = 'primary',
@@ -7,7 +15,7 @@ export function Button({
   type = 'button',
   onClick,
   ...rest
-}) {
+}: ButtonProps) {
   const variants = {
     primary: 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm shadow-indigo-950/40 border border-indigo-500/40',
     secondary: 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700',
