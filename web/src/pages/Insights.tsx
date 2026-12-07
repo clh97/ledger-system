@@ -16,7 +16,7 @@ export function InsightsView({ api, transactions, addToast }: InsightsViewProps)
     const totalExpense = expenses.reduce((s, t) => s + t.amount, 0);
 
     // Group by Merchant
-    const merchantMap = {};
+    const merchantMap: Record<string, { name: string; category: string; count: number; total: number; max: number }> = {};
     expenses.forEach((t) => {
       const key = (t.merchant || t.description || 'Unknown').trim();
       if (!merchantMap[key]) {
@@ -29,7 +29,7 @@ export function InsightsView({ api, transactions, addToast }: InsightsViewProps)
     const merchantGroups = Object.values(merchantMap).sort((a, b) => b.total - a.total);
 
     // Group by Category
-    const categoryMap = {};
+    const categoryMap: Record<string, { category: string; count: number; total: number }> = {};
     expenses.forEach((t) => {
       if (!categoryMap[t.category]) {
         categoryMap[t.category] = { category: t.category, count: 0, total: 0 };
