@@ -13,8 +13,16 @@ export function CategoryBreakdownChart({ categories, budgets = [] }) {
     return m;
   }, [budgets]);
 
-  const expenseRows = categories.filter((c) => c.expense > 0 || budgetMap[c.category]);
-  const maxExpense = Math.max(1, ...expenseRows.map((c) => Math.max(c.expense, budgetMap[c.category]?.limit || 0)));
+  const toCents = (value) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+
+  const expenseRows = categories.filter((c) => toCents(c.expense) > 0 || budgetMap[c.category]);
+  const maxExpense = Math.max(
+    1,
+    ...expenseRows.map((c) => Math.max(toCents(c.expense), toCents(budgetMap[c.category]?.limit)))
+  );
 
   if (expenseRows.length === 0) {
     return (
@@ -30,10 +38,12 @@ export function CategoryBreakdownChart({ categories, budgets = [] }) {
     <div className="space-y-4">
       {expenseRows.map((row) => {
         const budget = budgetMap[row.category];
-        const limit = budget?.limit || 0;
-        const pctOfLimit = limit > 0 ? Math.round((row.expense / limit) * 100) : null;
-        const barWidth = limit > 0 ? Math.min(100, (row.expense / limit) * 100) : Math.min(100, (row.expense / maxExpense) * 100);
-        const isOver = limit > 0 && row.expense > limit;
+        const expense = toCents(row.expense);
+        const limit = toCents(budget?.limit);
+        const pctOfLimit = limit > 0 ? Math.round((expense / limit) * 100) : null;
+        const baseWidth = limit > 0 ? (expense / limit) * 100 : (expense / maxExpense) * 100;
+        const barWidth = Number.isFinite(baseWidth) ? Math.min(100, Math.max(0, baseWidth)) : 0;
+        const isOver = limit > 0 && expense > limit;
         const isNear = limit > 0 && !isOver && pctOfLimit >= 80;
 
         const barColor = isOver
@@ -53,7 +63,7 @@ export function CategoryBreakdownChart({ categories, budgets = [] }) {
                 {isNear && <Badge variant="amber">{pctOfLimit}% used</Badge>}
               </div>
               <div className="tabular-nums text-zinc-300">
-                <span className="font-semibold text-zinc-100">{formatCents(row.expense)}</span>
+                <span className="font-semibold text-zinc-100">{formatCents(expense)}</span>
                 {limit > 0 && <span className="text-zinc-500"> / {formatCents(limit)}</span>}
               </div>
             </div>
