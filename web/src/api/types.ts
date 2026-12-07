@@ -32,11 +32,51 @@ export interface Project {
   name: string;
   status: string;
   targetAmount?: number;
+  budget?: number;
+  description?: string;
+  startDate?: string;
+  endDate?: string;
   currentSpend?: number;
   transactionCount?: number;
   notes?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface Budget {
+  _id: string;
+  month: string;
+  category: string;
+  limit: number;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduledItem {
+  _id: string;
+  accountId: string;
+  description: string;
+  amount: number;
+  type: string;
+  category: string;
+  startDate: string;
+  endDate?: string;
+  recurrence: string;
+  nextOccurrence: string;
+  projectId?: string;
+  notes?: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DemoStore {
+  accounts: Account[];
+  transactions: Transaction[];
+  budgets: Budget[];
+  scheduledItems: ScheduledItem[];
+  projects: Project[];
 }
 
 export interface LedgerApi {

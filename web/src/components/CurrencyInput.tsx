@@ -1,7 +1,17 @@
 import { useEffect, useState } from 'react';
+import type { ChangeEvent } from 'react';
 import { CURRENCY_SYMBOLS } from '../utils';
 
-export function CurrencyInput({ valueCents, onChangeCents, currency = 'USD', allowNegative = false, placeholder = '0.00', required = false }) {
+interface CurrencyInputProps {
+  valueCents: number | '' | null | undefined;
+  onChangeCents: (value: number) => void;
+  currency?: string;
+  allowNegative?: boolean;
+  placeholder?: string;
+  required?: boolean;
+}
+
+export function CurrencyInput({ valueCents, onChangeCents, currency = 'USD', allowNegative = false, placeholder = '0.00', required = false }: CurrencyInputProps) {
   const [text, setText] = useState(() =>
     valueCents !== undefined && valueCents !== null && valueCents !== ''
       ? (valueCents / 100).toFixed(2)
@@ -11,12 +21,12 @@ export function CurrencyInput({ valueCents, onChangeCents, currency = 'USD', all
   useEffect(() => {
     const parsed = Math.round(parseFloat(text) * 100);
     if (Number.isNaN(parsed) && (valueCents === 0 || valueCents === '')) return;
-    if (parsed !== valueCents && document.activeElement?.dataset?.currencyInput !== 'active') {
-      setText(valueCents !== undefined && valueCents !== null ? (valueCents / 100).toFixed(2) : '');
+    if (parsed !== valueCents && (document.activeElement as HTMLElement | null)?.dataset?.currencyInput !== 'active') {
+      setText(valueCents !== undefined && valueCents !== null ? (Number(valueCents) / 100).toFixed(2) : '');
     }
   }, [valueCents]);
 
-  const handleChange = (e) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
     const regex = allowNegative ? /^-?\d*\.?\d{0,2}$/ : /^\d*\.?\d{0,2}$/;
     if (raw === '' || raw === '-' || regex.test(raw)) {
@@ -33,7 +43,7 @@ export function CurrencyInput({ valueCents, onChangeCents, currency = 'USD', all
   return (
     <div className="relative">
       <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-sm font-medium pointer-events-none">
-        {CURRENCY_SYMBOLS[currency] || '$'}
+        {(CURRENCY_SYMBOLS as Record<string, string>)[currency] || '$'}
       </span>
       <input
         type="text"

@@ -1,4 +1,17 @@
-export function StatCard({ title, value, subtitle, icon: Icon, trend, accent = 'indigo', action }) {
+import type { ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
+
+interface StatCardProps {
+  title: ReactNode;
+  value: ReactNode;
+  subtitle?: ReactNode;
+  icon?: LucideIcon;
+  trend?: ReactNode;
+  accent?: 'indigo' | 'emerald' | 'rose' | 'amber';
+  action?: ReactNode;
+}
+
+export function StatCard({ title, value, subtitle, icon: Icon, trend, accent = 'indigo', action }: StatCardProps) {
   const accentMap = {
     indigo: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20',
     emerald: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',

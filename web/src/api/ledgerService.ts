@@ -1,10 +1,24 @@
 import { API_BASE_URL, capitalize, formatCents, formatDate, generateObjectId } from '../utils';
 import { advanceDateByRecurrence, recomputeDerivedDemoState } from '../demo';
+import type { MutableRefObject } from 'react';
+import type { Account, Budget, DemoStore, Project, ScheduledItem, Transaction } from './types';
 
-export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
+interface HttpError extends Error {
+  status?: number;
+  code?: string;
+}
+
+type Payload = Record<string, any>;
+type TransactionFilters = Record<string, string | number | undefined>;
+
+export function createLedgerService(
+  mode: 'demo' | 'live',
+  demoStoreRef: MutableRefObject<DemoStore>,
+  onDemoMutate: () => void
+) {
   const isDemo = mode === 'demo';
 
-  async function liveRequest(path, options = {}) {
+  async function liveRequest(path: string, options: RequestInit = {}): Promise<any> {
     const res = await fetch(`${API_BASE_URL}${path}`, {
       headers: {
         'Content-Type': 'application/json',
@@ -21,7 +35,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
       json = { message: text };
     }
     if (!res.ok) {
-      const err = new Error(json?.error?.message || json?.message || `HTTP ${res.status}`);
+      const err = new Error(json?.error?.message || json?.message || `HTTP ${res.status}`) as HttpError;
       err.status = res.status;
       err.code = json?.error?.code;
       throw err;
@@ -47,7 +61,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // POST /accounts
-    async createAccount(payload) {
+    async createAccount(payload: Payload) {
       if (isDemo) {
         const now = new Date().toISOString();
         const acc = {
@@ -57,7 +71,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
           isActive: true,
           createdAt: now,
           updatedAt: now
-        };
+        } as Account;
         demoStoreRef.current.accounts = [acc, ...demoStoreRef.current.accounts];
         onDemoMutate();
         return { data: acc };
@@ -66,7 +80,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // PATCH /accounts/{id}
-    async updateAccount(id, payload) {
+    async updateAccount(id: string, payload: Payload) {
       if (isDemo) {
         const idx = demoStoreRef.current.accounts.findIndex((a) => a._id === id);
         if (idx === -1) throw Object.assign(new Error('Account not found'), { status: 404 });
@@ -88,7 +102,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // DELETE /accounts/{id} (soft delete)
-    async deleteAccount(id) {
+    async deleteAccount(id: string) {
       if (isDemo) {
         const idx = demoStoreRef.current.accounts.findIndex((a) => a._id === id);
         if (idx === -1) throw Object.assign(new Error('Account not found'), { status: 404 });
@@ -104,7 +118,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // GET /accounts/{id}/balance?at=ISO
-    async getAccountBalance(id, atIso) {
+    async getAccountBalance(id: string, atIso?: string) {
       if (isDemo) {
         const acc = demoStoreRef.current.accounts.find((a) => a._id === id);
         if (!acc) throw Object.assign(new Error('Account not found'), { status: 404 });
@@ -130,7 +144,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // GET /transactions
-    async listTransactions(params = {}) {
+    async listTransactions(params: TransactionFilters = {}) {
       if (isDemo) {
         let list = [...demoStoreRef.current.transactions];
         if (params.accountId) list = list.filter((t) => t.accountId === params.accountId);
@@ -145,7 +159,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
           const ed = new Date(params.endDate);
           list = list.filter((t) => new Date(t.occurredAt) <= ed);
         }
-        list.sort((a, b) => new Date(b.occurredAt) - new Date(a.occurredAt));
+        list.sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
         const page = Number(params.page) || 1;
         const limit = Number(params.limit) || 50;
         const total = list.length;
@@ -162,7 +176,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // POST /transactions
-    async createTransaction(payload) {
+    async createTransaction(payload: Payload) {
       if (isDemo) {
         const now = new Date().toISOString();
         const tx = {
@@ -171,7 +185,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
           isReconciled: Boolean(payload.isReconciled),
           createdAt: now,
           updatedAt: now
-        };
+        } as Transaction;
         demoStoreRef.current.transactions = [tx, ...demoStoreRef.current.transactions];
         const recomputed = recomputeDerivedDemoState(
           demoStoreRef.current.accounts,
@@ -187,7 +201,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // PATCH /transactions/{id}
-    async updateTransaction(id, payload) {
+    async updateTransaction(id: string, payload: Payload) {
       if (isDemo) {
         const idx = demoStoreRef.current.transactions.findIndex((t) => t._id === id);
         if (idx === -1) throw Object.assign(new Error('Transaction not found'), { status: 404 });
@@ -210,7 +224,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // DELETE /transactions/{id}
-    async deleteTransaction(id) {
+    async deleteTransaction(id: string) {
       if (isDemo) {
         demoStoreRef.current.transactions = demoStoreRef.current.transactions.filter((t) => t._id !== id);
         const recomputed = recomputeDerivedDemoState(
@@ -227,7 +241,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // GET /budgets
-    async listBudgets(month) {
+    async listBudgets(month?: string) {
       if (isDemo) {
         const list = month
           ? demoStoreRef.current.budgets.filter((b) => b.month === month)
@@ -239,7 +253,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // POST /budgets
-    async createBudget(payload) {
+    async createBudget(payload: Payload) {
       if (isDemo) {
         const now = new Date().toISOString();
         const existingIdx = demoStoreRef.current.budgets.findIndex(
@@ -250,7 +264,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
           ...payload,
           createdAt: now,
           updatedAt: now
-        };
+        } as Budget;
         if (existingIdx >= 0) {
           demoStoreRef.current.budgets[existingIdx] = budget;
         } else {
@@ -263,14 +277,14 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // GET /budgets/reports/monthly-categories?month=YYYY-MM
-    async getMonthlyCategories(month) {
+    async getMonthlyCategories(month: string) {
       if (isDemo) {
         const txs = demoStoreRef.current.transactions.filter((t) => {
           const d = new Date(t.occurredAt);
           const m = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
           return m === month;
         });
-        const map = {};
+        const map: Record<string, { category: string; income: number; expense: number; net: number }> = {};
         let totalIncome = 0;
         let totalExpense = 0;
         txs.forEach((t) => {
@@ -301,12 +315,12 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // GET /budgets/scheduled-items
-    async listScheduledItems({ accountId, includeInactive = false } = {}) {
+    async listScheduledItems({ accountId, includeInactive = false }: { accountId?: string; includeInactive?: boolean } = {}) {
       if (isDemo) {
         let list = [...demoStoreRef.current.scheduledItems];
         if (accountId) list = list.filter((s) => s.accountId === accountId);
         if (!includeInactive) list = list.filter((s) => s.isActive !== false);
-        list.sort((a, b) => new Date(a.nextOccurrence) - new Date(b.nextOccurrence));
+        list.sort((a, b) => new Date(a.nextOccurrence).getTime() - new Date(b.nextOccurrence).getTime());
         return { data: list };
       }
       const sp = new URLSearchParams();
@@ -317,7 +331,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // POST /budgets/scheduled-items
-    async createScheduledItem(payload) {
+    async createScheduledItem(payload: Payload) {
       if (isDemo) {
         const now = new Date().toISOString();
         const item = {
@@ -326,7 +340,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
           isActive: payload.isActive !== false,
           createdAt: now,
           updatedAt: now
-        };
+        } as ScheduledItem;
         demoStoreRef.current.scheduledItems = [item, ...demoStoreRef.current.scheduledItems];
         onDemoMutate();
         return { data: item };
@@ -335,7 +349,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // PATCH /budgets/scheduled-items/{id}
-    async updateScheduledItem(id, payload) {
+    async updateScheduledItem(id: string, payload: Payload) {
       if (isDemo) {
         const idx = demoStoreRef.current.scheduledItems.findIndex((s) => s._id === id);
         if (idx === -1) throw Object.assign(new Error('Scheduled item not found'), { status: 404 });
@@ -351,7 +365,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // DELETE /budgets/scheduled-items/{id}
-    async deleteScheduledItem(id) {
+    async deleteScheduledItem(id: string) {
       if (isDemo) {
         demoStoreRef.current.scheduledItems = demoStoreRef.current.scheduledItems.filter((s) => s._id !== id);
         onDemoMutate();
@@ -361,7 +375,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // GET /budgets/projection?accountId=...&days=90
-    async projectBalance(accountId, days = 90) {
+    async projectBalance(accountId: string, days = 90) {
       if (isDemo) {
         const activeAccounts = demoStoreRef.current.accounts.filter((a) => a.isActive !== false);
         const targetAccounts = accountId === 'ALL'
@@ -442,7 +456,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
         const projections = await Promise.all(
           accounts.map((a) => liveRequest(`/budgets/projection?accountId=${a._id}&days=${days}`))
         );
-        const dateMap = {};
+        const dateMap: Record<string, { date: string; projectedBalance: number; items: any[] }> = {};
         projections.forEach((p) => {
           (p.data || []).forEach((pt) => {
             if (!dateMap[pt.date]) dateMap[pt.date] = { date: pt.date, projectedBalance: 0, items: [] };
@@ -468,7 +482,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // GET /projects/{id}
-    async getProject(id) {
+    async getProject(id: string) {
       if (isDemo) {
         const proj = demoStoreRef.current.projects.find((p) => p._id === id);
         if (!proj) throw Object.assign(new Error('Project not found'), { status: 404 });
@@ -478,7 +492,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // POST /projects
-    async createProject(payload) {
+    async createProject(payload: Payload) {
       if (isDemo) {
         const now = new Date().toISOString();
         const proj = {
@@ -489,7 +503,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
           transactionCount: 0,
           createdAt: now,
           updatedAt: now
-        };
+        } as Project;
         demoStoreRef.current.projects = [proj, ...demoStoreRef.current.projects];
         onDemoMutate();
         return { data: proj };
@@ -498,7 +512,7 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // PATCH /projects/{id}
-    async updateProject(id, payload) {
+    async updateProject(id: string, payload: Payload) {
       if (isDemo) {
         const idx = demoStoreRef.current.projects.findIndex((p) => p._id === id);
         if (idx === -1) throw Object.assign(new Error('Project not found'), { status: 404 });
@@ -514,14 +528,14 @@ export function createLedgerService(mode, demoStoreRef, onDemoMutate) {
     },
 
     // DELETE /projects/{id} (409 if linked transactions)
-    async deleteProject(id) {
+    async deleteProject(id: string) {
       if (isDemo) {
         const linked = demoStoreRef.current.transactions.filter((t) => t.projectId === id);
         if (linked.length > 0) {
           const err = new Error(
             `Cannot delete project: ${linked.length} transaction(s) are still linked to it. Reassign or delete them first.`
           );
-          err.status = 409;
+          (err as HttpError).status = 409;
           throw err;
         }
         demoStoreRef.current.projects = demoStoreRef.current.projects.filter((p) => p._id !== id);

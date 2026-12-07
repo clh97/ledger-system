@@ -1,6 +1,12 @@
 import { X } from 'lucide-react';
+import type { ToastMessage } from '../utils';
 
-export function ToastContainer({ toasts, onDismiss }) {
+interface ToastContainerProps {
+  toasts: ToastMessage[];
+  onDismiss: (id: number) => void;
+}
+
+export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
   return (
     <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
       {toasts.map((t) => {

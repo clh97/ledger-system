@@ -32,10 +32,7 @@ export default function App() {
   const previousApiModeRef = useRef<'demo' | 'live'>(apiMode);
 
   // Demo Store
-  const demoStoreRef = useRef<ReturnType<typeof createSeedData> | null>(null);
-  if (!demoStoreRef.current) {
-    demoStoreRef.current = createSeedData();
-  }
+  const demoStoreRef = useRef<ReturnType<typeof createSeedData>>(createSeedData());
 
   const api = useMemo(
     () => createLedgerService(apiMode, demoStoreRef, () => undefined),

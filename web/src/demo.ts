@@ -1,13 +1,14 @@
+import type { Account, Project, Transaction } from './api/types';
 import { daysFromNowISO, getCurrentMonthStr } from './utils';
 
-function daysAgoISO(days, hour = 12) {
+function daysAgoISO(days: number, hour = 12): string {
   const d = new Date();
   d.setDate(d.getDate() - days);
   d.setHours(hour, 0, 0, 0);
   return d.toISOString();
 }
 
-export function advanceDateByRecurrence(date, recurrence) {
+export function advanceDateByRecurrence(date: Date, recurrence: string): Date | null {
   const d = new Date(date.getTime());
   switch (recurrence) {
     case 'daily':
@@ -192,10 +193,10 @@ export function createSeedData() {
     { accountId: accChecking, amount: 150000, type: 'transfer', category: 'transfer', occurredAt: daysAgoISO(15), description: 'Monthly transfer to High-Yield Savings', merchant: 'Internal Transfer', isReconciled: true }
   ];
 
-  const transactions = rawTransactions.map((tx, idx) => ({
+  const transactions: Transaction[] = rawTransactions.map((tx, idx) => ({
     _id: `65f1c0000000000000000${String(idx + 1).padStart(3, '0')}`,
     ...tx,
-    notes: tx.notes || '',
+    notes: '',
     createdAt: tx.occurredAt,
     updatedAt: tx.occurredAt
   }));
@@ -348,7 +349,11 @@ export function createSeedData() {
   };
 }
 
-export function recomputeDerivedDemoState(accounts, transactions, projects) {
+export function recomputeDerivedDemoState(
+  accounts: Account[],
+  transactions: Transaction[],
+  projects: Project[]
+): { accounts: Account[]; projects: Project[] } {
   const nextAccounts = accounts.map((acc) => {
     const accTxs = transactions.filter((t) => t.accountId === acc._id);
     const delta = accTxs.reduce((sum, t) => {
