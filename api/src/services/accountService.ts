@@ -3,11 +3,11 @@
  * Handles business logic for account operations, including balance calculations.
  */
 
-import { Types } from 'mongoose';
-import { Account, IAccount, CreateAccountInput, UpdateAccountInput } from '../models/account';
-import { Transaction } from '../models/transaction.model';
-import { createAppError } from '../middleware/errorHandler';
-import { logger } from '../utils/logger';
+import { Types } from "mongoose";
+import { Account, IAccount, CreateAccountInput, UpdateAccountInput } from "../models/account";
+import { Transaction } from "../models/transaction.model";
+import { createAppError } from "../middleware/errorHandler";
+import { logger } from "../utils/logger";
 
 /**
  * List all accounts.
@@ -16,7 +16,7 @@ export async function listAccounts(): Promise<IAccount[]> {
   try {
     return await Account.find({ isActive: true }).lean();
   } catch (error) {
-    logger.error('Failed to list accounts', error);
+    logger.error("Failed to list accounts", error);
     throw error;
   }
 }
@@ -27,17 +27,17 @@ export async function listAccounts(): Promise<IAccount[]> {
  */
 export async function getAccount(accountId: string): Promise<IAccount> {
   if (!Types.ObjectId.isValid(accountId)) {
-    throw createAppError('INVALID_ID', 'Invalid account ID format', 400);
+    throw createAppError("INVALID_ID", "Invalid account ID format", 400);
   }
 
   try {
     const account = await Account.findById(accountId).lean();
     if (!account) {
-      throw createAppError('NOT_FOUND', 'Account not found', 404);
+      throw createAppError("NOT_FOUND", "Account not found", 404);
     }
     return account;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('Account not found')) {
+    if (error instanceof Error && error.message.includes("Account not found")) {
       throw error;
     }
     logger.error(`Failed to get account ${accountId}`, error);
@@ -60,7 +60,7 @@ export async function createAccount(input: CreateAccountInput): Promise<IAccount
     logger.info(`Account created: ${account._id}`);
     return account.toObject();
   } catch (error) {
-    logger.error('Failed to create account', error);
+    logger.error("Failed to create account", error);
     throw error;
   }
 }
@@ -71,10 +71,10 @@ export async function createAccount(input: CreateAccountInput): Promise<IAccount
  */
 export async function updateAccount(
   accountId: string,
-  input: UpdateAccountInput
+  input: UpdateAccountInput,
 ): Promise<IAccount> {
   if (!Types.ObjectId.isValid(accountId)) {
-    throw createAppError('INVALID_ID', 'Invalid account ID format', 400);
+    throw createAppError("INVALID_ID", "Invalid account ID format", 400);
   }
 
   try {
@@ -84,13 +84,13 @@ export async function updateAccount(
     }).lean();
 
     if (!account) {
-      throw createAppError('NOT_FOUND', 'Account not found', 404);
+      throw createAppError("NOT_FOUND", "Account not found", 404);
     }
 
     logger.info(`Account updated: ${accountId}`);
     return account;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('Account not found')) {
+    if (error instanceof Error && error.message.includes("Account not found")) {
       throw error;
     }
     logger.error(`Failed to update account ${accountId}`, error);
@@ -104,9 +104,8 @@ export async function updateAccount(
  */
 export async function deleteAccount(accountId: string): Promise<void> {
   if (!Types.ObjectId.isValid(accountId)) {
-    throw createAppError('INVALID_ID', 'Invalid account ID format', 400);
+    throw createAppError("INVALID_ID", "Invalid account ID format", 400);
   }
-
   try {
     // Check if there are active transactions
     const transactionCount = await Transaction.countDocuments({
@@ -115,25 +114,21 @@ export async function deleteAccount(accountId: string): Promise<void> {
 
     if (transactionCount > 0) {
       throw createAppError(
-        'ACCOUNT_HAS_TRANSACTIONS',
-        'Cannot delete account with active transactions',
-        409
+        "ACCOUNT_HAS_TRANSACTIONS",
+        "Cannot delete account with active transactions",
+        409,
       );
     }
 
-    const result = await Account.findByIdAndUpdate(
-      accountId,
-      { isActive: false },
-      { new: true }
-    );
+    const result = await Account.findByIdAndUpdate(accountId, { isActive: false }, { new: true });
 
     if (!result) {
-      throw createAppError('NOT_FOUND', 'Account not found', 404);
+      throw createAppError("NOT_FOUND", "Account not found", 404);
     }
 
     logger.info(`Account deleted (soft): ${accountId}`);
   } catch (error) {
-    if (error instanceof Error && error.message.includes('Account not found')) {
+    if (error instanceof Error && error.message.includes("Account not found")) {
       throw error;
     }
     logger.error(`Failed to delete account ${accountId}`, error);
@@ -148,17 +143,17 @@ export async function deleteAccount(accountId: string): Promise<void> {
  */
 export async function getAccountBalance(
   accountId: string,
-  at?: Date
+  at?: Date,
 ): Promise<{ accountId: string; balance: number; asOf: Date }> {
   if (!Types.ObjectId.isValid(accountId)) {
-    throw createAppError('INVALID_ID', 'Invalid account ID format', 400);
+    throw createAppError("INVALID_ID", "Invalid account ID format", 400);
   }
 
   try {
     // Fetch account to get opening balance
     const account = await Account.findById(accountId).lean();
     if (!account) {
-      throw createAppError('NOT_FOUND', 'Account not found', 404);
+      throw createAppError("NOT_FOUND", "Account not found", 404);
     }
 
     let balance = account.openingBalance;
@@ -177,12 +172,12 @@ export async function getAccountBalance(
           _id: null,
           totalIncome: {
             $sum: {
-              $cond: [{ $eq: ['$type', 'income'] }, '$amount', 0],
+              $cond: [{ $eq: ["$type", "income"] }, "$amount", 0],
             },
           },
           totalExpense: {
             $sum: {
-              $cond: [{ $eq: ['$type', 'expense'] }, '$amount', 0],
+              $cond: [{ $eq: ["$type", "expense"] }, "$amount", 0],
             },
           },
         },
@@ -195,7 +190,7 @@ export async function getAccountBalance(
 
     logger.info(
       `Balance calculated for account ${accountId}`,
-      `${balance} cents as of ${asOf.toISOString()}`
+      `${balance} cents as of ${asOf.toISOString()}`,
     );
 
     return {
@@ -204,7 +199,7 @@ export async function getAccountBalance(
       asOf,
     };
   } catch (error) {
-    if (error instanceof Error && error.message.includes('Account not found')) {
+    if (error instanceof Error && error.message.includes("Account not found")) {
       throw error;
     }
     logger.error(`Failed to calculate balance for account ${accountId}`, error);
