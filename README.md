@@ -124,7 +124,6 @@ CORS_ORIGIN=http://localhost:5173
 - CORS enabled with configurable origin (`CORS_ORIGIN`, default localhost frontend).
 - Config via environment variables.
 - Transport security (TLS termination path): **[TBD / Needs Verification]**.
-- Secret management posture: **[TBD / Needs Verification]** (K8s config includes `JWT_SECRET`, but backend auth/JWT flow is not wired in current API code).
 
 ### Reliability/retries
 
@@ -136,11 +135,10 @@ CORS_ORIGIN=http://localhost:5173
 
 ## 5) Key Trade-Offs, Risks & Tech Debt
 
-| Area                                      | Trade-off / Risk                                                   | Impact                                                                                             |
-| ----------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Single API service                        | Simpler development/operations vs. single runtime bottleneck       | Horizontal scaling and fault isolation are limited without additional replicas and infra hardening |
-| No auth/authorization                     | Faster delivery for single-user/personal mode                      | Not safe for multi-user or internet-exposed scenarios                                              |
-| Derived cache fields updated in app logic | Faster reads for current metrics                                   | Potential drift if update steps fail; no multi-document transaction boundaries                     |
-| No queue/event bus                        | Lower complexity                                                   | No durable async processing, retry pipelines, or workload smoothing                                |
-| Deployment artifacts mismatch             | Both K8s and Terraform paths exist; API Dockerfile missing in repo | Build/deploy reproducibility risk                                                                  |
-| Potential single DB dependency            | All core data in one MongoDB backend                               | Availability/performance risk if DB is degraded                                                    |
+| Area                                      | Trade-off / Risk                                             | Impact                                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Single API service                        | Simpler development/operations vs. single runtime bottleneck | Horizontal scaling and fault isolation are limited without additional replicas and infra hardening |
+| No auth/authorization                     | Faster delivery for single-user/personal mode                | Not safe for multi-user or internet-exposed scenarios                                              |
+| Derived cache fields updated in app logic | Faster reads for current metrics                             | Potential drift if update steps fail; no multi-document transaction boundaries                     |
+| No queue/event bus                        | Lower complexity                                             | No durable async processing, retry pipelines, or workload smoothing                                |     |
+| Potential single DB dependency            | All core data in one MongoDB backend                         | Availability/performance risk if DB is degraded                                                    |
