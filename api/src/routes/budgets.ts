@@ -28,7 +28,7 @@ const router = Router();
  * GET /budgets
  * List all budgets, optionally filtered by month (YYYY-MM).
  */
-const ListBudgetsQuerySchema = z.object({
+export const ListBudgetsQuerySchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format').optional(),
 });
 
@@ -89,7 +89,7 @@ router.post(
  *   - If type='transfer': net is zero (both sides cancel)
  * - Only days with scheduled items appear in results
  */
-const ProjectionQuerySchema = z.object({
+export const ProjectionQuerySchema = z.object({
   accountId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid account ID format'),
   days: z
     .string()
@@ -129,7 +129,7 @@ router.get(
  *   - accountId: filter to specific account (optional, ObjectId)
  *   - includeInactive: include inactive items (optional, default false)
  */
-const ListScheduledItemsQuerySchema = z.object({
+export const ListScheduledItemsQuerySchema = z.object({
   accountId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid account ID format').optional(),
   includeInactive: z
     .string()
@@ -184,7 +184,7 @@ router.post(
  * GET /budgets/scheduled-items/:id
  * Get a single scheduled item.
  */
-const GetScheduledItemParamsSchema = z.object({
+export const GetScheduledItemParamsSchema = z.object({
   id: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid scheduled item ID format'),
 });
 
@@ -267,7 +267,7 @@ router.delete(
  *
  * Sorted by expense amount (highest to lowest).
  */
-const MonthlyReportQuerySchema = z.object({
+export const MonthlyReportQuerySchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format'),
 });
 

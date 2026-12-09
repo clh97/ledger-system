@@ -53,7 +53,7 @@ router.post(
  * GET /accounts/:id
  * Get a single account by ID.
  */
-const GetAccountParamsSchema = z.object({
+export const GetAccountParamsSchema = z.object({
   id: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid account ID format'),
 });
 
@@ -75,7 +75,7 @@ router.get(
  * Calculate account balance at a specific point in time.
  * If `at` is omitted, returns real-time balance.
  */
-const BalanceQuerySchema = z.object({
+export const BalanceQuerySchema = z.object({
   at: z.string().datetime().optional(),
 });
 
