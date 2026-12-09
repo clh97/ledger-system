@@ -146,9 +146,17 @@ The server boots cleanly and attempts to connect to MongoDB as expected. The onl
    # Response: {"status":"ok","timestamp":"2026-12-03T21:45:00.000Z"}
    ```
 
-5. **Implement domain models** in `api/src/models/`
-6. **Implement services** in `api/src/services/`
-7. **Build out API routes** in `api/src/routes/`
+5. **Open the generated API documentation**:
+   ```text
+   http://localhost:3000/docs
+   http://localhost:3000/docs/openapi.json
+   ```
+   The OpenAPI document is generated from the route validation and model Zod schemas and
+   is updated dynamically with the application code.
+
+6. **Implement domain models** in `api/src/models/`
+7. **Implement services** in `api/src/services/`
+8. **Build out API routes** in `api/src/routes/`
 
 ### 📦 Dependencies Installed
 
@@ -156,6 +164,8 @@ The server boots cleanly and attempts to connect to MongoDB as expected. The onl
 - `express` ^5.3.0 — Web framework
 - `mongoose` ^9.13.1 — MongoDB ODM
 - `zod` ^4.6.7 — Schema validation
+- `@asteasolutions/zod-to-openapi` ^9.1.0 — OpenAPI generation from Zod schemas
+- `swagger-ui-express` ^5.0.1 — Interactive Swagger UI
 
 **Development Dependencies:**
 - `typescript` ^7.0.2 — TypeScript compiler
