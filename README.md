@@ -11,6 +11,8 @@ CORS_ORIGIN=http://localhost:5173
 2. Access front-end on [http://localhost:5173/](localhost:5173)
 3. Access back-end on [http://localhost:3001/docs/](localhost:3001/docs)
 
+Alternate between live api mode and demonstration mode on bottom-left toggle button.
+
 ## 1) System Overview
 
 ### What the system does
