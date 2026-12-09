@@ -1,7 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: ledger_app-config
-data:
-  PORT: "3000"
-  JWT_SECRET: "ledger_app-staging-hmac-abc123"
