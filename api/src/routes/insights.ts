@@ -12,7 +12,7 @@ import { createAppError } from '../middleware/errorHandler';
 
 const router = Router();
 
-const InsightReportBodySchema = z.object({
+export const InsightReportBodySchema = z.object({
   accountId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid account ID format').optional(),
   projectId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid project ID format').optional(),
   category: z.string().optional(),

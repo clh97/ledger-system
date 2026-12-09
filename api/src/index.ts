@@ -5,6 +5,7 @@ import { config } from './config';
 import { connectDb } from './db';
 import { errorHandler } from './middleware/errorHandler';
 import { logger } from './utils/logger';
+import docsRouter from './docs/router';
 import accountsRouter from './routes/accounts';
 import transactionsRouter from './routes/transactions';
 import budgetsRouter from './routes/budgets';
@@ -20,6 +21,7 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+app.use('/docs', docsRouter);
 app.use('/accounts', accountsRouter);
 app.use('/transactions', transactionsRouter);
 app.use('/budgets', budgetsRouter);

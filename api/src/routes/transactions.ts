@@ -32,7 +32,7 @@ const router = Router();
  *   - page: pagination page (default: 1)
  *   - limit: items per page (default: 50)
  */
-const ListTransactionsQuerySchema = z.object({
+export const ListTransactionsQuerySchema = z.object({
   accountId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid account ID format').optional(),
   category: z.string().optional(),
   projectId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid project ID format').optional(),
@@ -121,7 +121,7 @@ router.post(
  * GET /transactions/:id
  * Get a single transaction by ID.
  */
-const GetTransactionParamsSchema = z.object({
+export const GetTransactionParamsSchema = z.object({
   id: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid transaction ID format'),
 });
 

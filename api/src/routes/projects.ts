@@ -51,7 +51,7 @@ router.post(
  * GET /projects/:id
  * Get a single project by ID with aggregated spend, category breakdown, and linked transactions.
  */
-const GetProjectParamsSchema = z.object({
+export const GetProjectParamsSchema = z.object({
   id: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid project ID format'),
 });
 
