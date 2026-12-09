@@ -345,7 +345,7 @@ export async function projectBalance(
 
         // Check if this day is an occurrence date
         if (isScheduledForDate(item, checkDate)) {
-          const sign = item.type === 'income' ? 1 : -1;
+          const sign = item.type === 'income' ? 1 : item.type === 'bill' ? -1 : 0;
           dayNetChange += sign * item.amount;
 
           dayItems.push({
@@ -462,7 +462,7 @@ export async function getMonthlyCategories(month: string): Promise<
     net: number;
   }>
 > {
-  if (!/^\d{4}-\d{2}$/.test(month)) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     throw createAppError('INVALID_MONTH', 'Month must be in YYYY-MM format', 400);
   }
 

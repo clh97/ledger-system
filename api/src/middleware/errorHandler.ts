@@ -63,6 +63,19 @@ export const errorHandler = (
     code = 'VALIDATION_ERROR';
     message = 'Request validation failed';
     details = err.issues;
+  } else if (err instanceof Error && 'name' in err && err.name === 'MongoServerError') {
+    const mongoErr = err as Error & { code?: number; keyPattern?: Record<string, unknown> };
+    if (mongoErr.code === 11000) {
+      statusCode = 409;
+      code = 'DUPLICATE_ENTRY';
+      message = 'A record with this value already exists';
+      const field = mongoErr.keyPattern ? Object.keys(mongoErr.keyPattern)[0] : undefined;
+      details = field ? { field } : undefined;
+    } else {
+      statusCode = 500;
+      code = 'DATABASE_ERROR';
+      message = 'Database operation failed';
+    }
   } else if (err instanceof MongooseError) {
     // Handle Mongoose-specific errors
     if ('name' in err && err.name === 'CastError') {
