@@ -1,5 +1,3 @@
-# Backend Architecture
-
 ## HOW TO RUN
 
 Create `api/.env` containing:
